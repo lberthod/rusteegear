@@ -60,6 +60,33 @@ thread_local! {
     static FX_IN: Cell<(f32, f32)> = const { Cell::new((0.0, 1.0)) };
     static FX_OUT: Cell<Option<(f32, f32)>> = const { Cell::new(None) };
     static VISIBLE_OUT: Cell<Option<bool>> = const { Cell::new(None) };
+    /// Début de contact solide de l'objet courant au dernier pas de physique
+    /// (`obj.hit`, `obj.hit_speed`, `obj.hit_names`, cf. `Physics::take_hits`) :
+    /// vitesse d'impact la plus forte (m/s) et noms des objets touchés — vide
+    /// si rien n'a commencé à le toucher.
+    static HIT_IN: RefCell<(f32, Vec<String>)> = const { RefCell::new((0.0, Vec::new())) };
+}
+
+/// Début de contact de l'objet dont le script va s'exécuter (cf. `HIT_IN`),
+/// posé avant chaque appel à `run_script`/`run_script_web` — `None` = aucun.
+pub(crate) fn set_object_hit(hit: Option<&(f32, Vec<String>)>) {
+    HIT_IN.with(|h| {
+        let mut h = h.borrow_mut();
+        h.1.clear();
+        h.0 = 0.0;
+        if let Some((speed, names)) = hit {
+            h.0 = *speed;
+            h.1.extend(names.iter().cloned());
+        }
+    });
+}
+
+/// `(vitesse d'impact, noms touchés)` de l'objet courant, lu par les backends Lua.
+pub(crate) fn with_object_hit<R>(f: impl FnOnce(f32, &[String]) -> R) -> R {
+    HIT_IN.with(|h| {
+        let h = h.borrow();
+        f(h.0, &h.1)
+    })
 }
 
 /// Cause et position de la dernière mort, posées avec `set_deaths`.
@@ -90,6 +117,29 @@ pub(crate) fn sfx_event(name: &str) -> String {
 
 pub(crate) fn parse_sfx_event(event: &str) -> Option<&str> {
     event.strip_prefix(SYS_EVENT_PREFIX)?.strip_prefix("sfx:")
+}
+
+/// Encode `tube(note, force)` : `sys:tube:<Hz>,<force>` — une note de tube
+/// frappé (`runtime::sfx::play_tube`), jouée par `AppState::apply_script_outcomes`.
+/// `force` est bornée à 0..1 ici, `hz` à la plage audible.
+pub(crate) fn tube_event(hz: f32, force: f32) -> String {
+    format!(
+        "{SYS_EVENT_PREFIX}tube:{},{}",
+        hz.clamp(20.0, 8_000.0),
+        force.clamp(0.0, 1.0)
+    )
+}
+
+/// Hauteur de la note passée à `tube()` : nom (`"A3"`, `"C#4"`, `"Bb2"`) ou
+/// fréquence en Hz (nombre). Message d'erreur Lua commun aux deux backends.
+pub(crate) fn tube_note_hz(name: Option<&str>, hz: Option<f64>) -> Result<f32, String> {
+    match (name, hz) {
+        (Some(n), _) => crate::runtime::sfx::note_hz(n).ok_or_else(|| {
+            format!("tube() : note inconnue « {n} » (ex. \"A3\", \"C#4\", \"Bb2\")")
+        }),
+        (None, Some(h)) if h.is_finite() && h > 0.0 => Ok(h as f32),
+        _ => Err("tube() : note attendue (\"A3\") ou fréquence en Hz".into()),
+    }
 }
 
 /// Encode `set_sky(hr, hg, hb, zr, zg, zb)` : couleurs horizon et zénith du ciel
@@ -414,6 +464,28 @@ mod tests {
         assert_eq!(parse_sys_event("score:3"), None);
         assert_eq!(parse_sys_event("sys:teleport:1,2"), None);
         assert_eq!(parse_sys_event("sys:teleport:a,b,c"), None);
+    }
+
+    #[test]
+    fn tube_event_round_trips_and_clamps() {
+        let ev = tube_event(220.0, 3.0);
+        assert_eq!(parse_scalar_list(&ev, "tube", 2), Some(vec![220.0, 1.0]));
+        assert_eq!(tube_note_hz(Some("A3"), None), Ok(220.0));
+        assert_eq!(tube_note_hz(None, Some(330.0)), Ok(330.0));
+        assert!(tube_note_hz(Some("Z9"), None).is_err());
+        assert!(tube_note_hz(None, Some(-1.0)).is_err());
+        assert!(tube_note_hz(None, None).is_err());
+    }
+
+    #[test]
+    fn hit_channel_is_reset_for_each_object() {
+        set_object_hit(Some(&(2.5, vec!["Bille".into()])));
+        assert_eq!(
+            with_object_hit(|s, n| (s, n.to_vec())),
+            (2.5, vec!["Bille".to_string()])
+        );
+        set_object_hit(None);
+        assert_eq!(with_object_hit(|s, n| (s, n.len())), (0.0, 0));
     }
 
     #[test]

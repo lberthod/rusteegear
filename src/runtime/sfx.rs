@@ -124,6 +124,119 @@ fn synth_wav(segments: &[(f32, f32)], vol: f32) -> Vec<u8> {
     wav_bytes(SR, &samples)
 }
 
+/// Partiels d'un **tube frappé** (carillon de machine à billes) : `(rapport à la
+/// fondamentale, amplitude, constante de décroissance en s)`. Relevés sur une vidéo
+/// de machine à billes jouant le thème de Zelda (25 octobre 2026) : fondamentale qui
+/// sonne ~0,35 s, partiel ×4 presque aussi fort mais trois fois plus bref (le côté
+/// « cloche » de l'attaque), ×2 discret, et une pointe inharmonique ×10 très brève
+/// (le métal du tube). Le partiel ×4 dominant à l'attaque est ce qui distingue ce
+/// timbre d'un simple sinus amorti.
+const TUBE_PARTIALS: [(f32, f32, f32); 4] = [
+    (1.0, 1.0, 0.34),
+    (2.0, 0.12, 0.16),
+    (4.0, 1.1, 0.12),
+    (10.07, 0.07, 0.05),
+];
+
+/// Durée synthétisée d'une note de tube (s) : la fondamentale est à ~-50 dB à
+/// la fin, inaudible sous le reste du mixage.
+const TUBE_DURATION: f32 = 2.0;
+
+/// Fréquence (Hz) d'une note écrite à l'anglo-saxonne — `"A4"` = 440 Hz,
+/// `"C#3"`, `"Bb2"` (dièse `#`, bémol `b`), octaves -1 à 9 — pour l'instrument
+/// Lua `tube(note, force)`. `None` si la note est mal formée.
+pub fn note_hz(note: &str) -> Option<f32> {
+    let mut chars = note.trim().chars();
+    let base = match chars.next()?.to_ascii_uppercase() {
+        'C' => 0,
+        'D' => 2,
+        'E' => 4,
+        'F' => 5,
+        'G' => 7,
+        'A' => 9,
+        'B' => 11,
+        _ => return None,
+    };
+    let rest: String = chars.collect();
+    let (shift, octave) = if let Some(o) = rest.strip_prefix('#') {
+        (1, o)
+    } else if let Some(o) = rest.strip_prefix('b') {
+        (-1, o)
+    } else {
+        (0, rest.as_str())
+    };
+    let octave: i32 = octave.parse().ok()?;
+    if !(-1..=9).contains(&octave) {
+        return None;
+    }
+    let midi = 12 * (octave + 1) + base + shift;
+    Some(440.0 * 2f32.powf((midi - 69) as f32 / 12.0))
+}
+
+/// WAV d'une note de tube frappé à `freq` Hz (cf. `TUBE_PARTIALS`) : attaque
+/// instantanée, clic bref d'impact de la bille (bruit adouci), puis résonance.
+/// Déterministe (même `freq` → mêmes octets) : la note est mise en cache par
+/// `play_tube`, seul le gain de lecture varie d'une frappe à l'autre.
+fn tube_wav(freq: f32) -> Vec<u8> {
+    const SR: u32 = 44_100;
+    const VOL: f32 = 0.32;
+    let n = (SR as f32 * TUBE_DURATION) as usize;
+    let mut rng = crate::runtime::rng::Rng::new(freq.to_bits() as u64 | 1);
+    // Phases fixes mais distinctes par partiel : pas de pic d'amplitude commun
+    // à t = 0 qui écrêterait l'attaque.
+    let phases: Vec<f32> = TUBE_PARTIALS
+        .iter()
+        .map(|_| rng.next_unit() * std::f32::consts::TAU)
+        .collect();
+    let norm: f32 = TUBE_PARTIALS.iter().map(|p| p.1).sum();
+    let click_len = (0.006 * SR as f32) as usize;
+    let mut click_prev = 0.0;
+    let mut samples = Vec::with_capacity(n);
+    for i in 0..n {
+        let t = i as f32 / SR as f32;
+        let mut s = 0.0;
+        for (&(ratio, amp, tau), &ph) in TUBE_PARTIALS.iter().zip(&phases) {
+            let f = freq * ratio;
+            // Partiel au-delà de Nyquist (note très aiguë) : ignoré, sinon repliement.
+            if f < SR as f32 * 0.45 {
+                s += amp * (-t / tau).exp() * (std::f32::consts::TAU * f * t + ph).sin();
+            }
+        }
+        s /= norm;
+        // Montée de 2 ms : attaque franche sans clic numérique.
+        s *= (t / 0.002).min(1.0);
+        if i < click_len {
+            // Bruit passe-bas (moyenne glissante d'ordre 1) qui s'éteint en ~1 ms.
+            let noise = rng.next_unit() * 2.0 - 1.0;
+            click_prev = 0.7 * click_prev + 0.3 * noise;
+            s += click_prev * 0.5 * (-(i as f32) / (0.0012 * SR as f32)).exp();
+        }
+        samples.push((s * VOL).clamp(-1.0, 1.0) * i16::MAX as f32);
+    }
+    let samples: Vec<i16> = samples.into_iter().map(|s| s as i16).collect();
+    wav_bytes(SR, &samples)
+}
+
+/// Joue une note de tube frappé (instrument Lua `tube(note, force)`, carillon
+/// de machine à billes) : `freq` en Hz, `force` 0..1 (vitesse d'impact
+/// normalisée par le script). La note est synthétisée une fois par hauteur
+/// (au centième de Hz près) puis rejouée depuis le cache. Pas de variation de
+/// hauteur, contrairement aux autres effets : un instrument accordé doit
+/// rester juste ; seul le volume varie un peu, comme deux frappes réelles.
+pub fn play_tube(audio: &mut Audio, freq: f32, force: f32) {
+    let freq = freq.clamp(20.0, 8_000.0);
+    let key = format!("tube:{freq:.2}");
+    // ~350 000 sin/exp par note : seulement au premier coup sur cette hauteur.
+    let wav = if audio.is_cached(&key) {
+        Vec::new()
+    } else {
+        tube_wav(freq)
+    };
+    let (_, variation) = synth_variation();
+    let gain = force.clamp(0.0, 1.0) * (1.0 + (variation - 1.0) * 0.5);
+    audio.play_bytes(&key, &wav, gain, 1.0);
+}
+
 /// En-tête WAV canonique + données PCM little-endian.
 fn wav_bytes(sample_rate: u32, samples: &[i16]) -> Vec<u8> {
     let data_len = (samples.len() * 2) as u32;
@@ -179,6 +292,69 @@ mod tests {
             let (segs, vol) = s.segments();
             assert!(synth_wav(segs, vol).len() > 44);
         }
+    }
+
+    #[test]
+    fn note_names_map_to_equal_tempered_frequencies() {
+        let close = |n: &str, hz: f32| {
+            let got = note_hz(n).unwrap_or_else(|| panic!("{n} non reconnue"));
+            assert!((got - hz).abs() < 0.05, "{n} : {got} Hz au lieu de {hz}");
+        };
+        close("A4", 440.0);
+        close("A3", 220.0);
+        close("C4", 261.63);
+        close("C#4", 277.18);
+        close("Db4", 277.18);
+        close("e3", 164.81);
+        close("Bb2", 116.54);
+        for bad in ["", "H3", "A", "A10", "C#", "Ax3"] {
+            assert_eq!(note_hz(bad), None, "« {bad} » devrait être refusée");
+        }
+    }
+
+    /// Le timbre du tube : partiel ×4 fort à l'attaque mais éteint bien avant
+    /// la fondamentale (cf. `TUBE_PARTIALS`) — mesuré par corrélation avec un
+    /// sinus de chaque fréquence, au début puis 0,4 s plus tard.
+    #[test]
+    fn tube_note_has_a_bright_attack_that_decays_to_its_fundamental() {
+        let wav = tube_wav(220.0);
+        assert_eq!(&wav[0..4], b"RIFF");
+        let s: Vec<f32> = wav[44..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&b| i16::from_le_bytes(b) as f32 / i16::MAX as f32)
+            .collect();
+        assert_eq!(s.len(), (44_100.0 * TUBE_DURATION) as usize);
+        let band = |f: f32, start: f32| {
+            let (i0, n) = ((start * 44_100.0) as usize, 2_205);
+            let (mut re, mut im) = (0.0, 0.0);
+            for (k, v) in s[i0..i0 + n].iter().enumerate() {
+                let ph = std::f32::consts::TAU * f * (i0 + k) as f32 / 44_100.0;
+                re += v * ph.cos();
+                im += v * ph.sin();
+            }
+            (re * re + im * im).sqrt()
+        };
+        let ratio_attack = band(880.0, 0.003) / band(220.0, 0.003);
+        let ratio_late = band(880.0, 0.4) / band(220.0, 0.4);
+        assert!(
+            ratio_attack > 0.6,
+            "×4 trop faible à l'attaque : {ratio_attack}"
+        );
+        assert!(
+            ratio_late < ratio_attack * 0.25,
+            "×4 devrait s'éteindre avant la fondamentale : {ratio_attack} → {ratio_late}"
+        );
+        assert!(s.iter().all(|v| v.abs() <= 1.0));
+        // Silence (ou presque) en fin de note : pas de coupure audible.
+        assert!(s[s.len() - 200..].iter().all(|v| v.abs() < 0.002));
+    }
+
+    #[test]
+    fn tube_synthesis_is_deterministic_per_pitch() {
+        assert_eq!(tube_wav(330.0), tube_wav(330.0));
+        assert_ne!(tube_wav(330.0), tube_wav(331.0));
     }
 
     #[test]

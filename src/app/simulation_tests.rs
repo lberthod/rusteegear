@@ -4049,3 +4049,37 @@ fn reeducation_calibrates_and_plays_with_a_vr_synthesized_body() {
         app.hud_texts.get("consigne")
     );
 }
+
+#[test]
+fn carillon_demo_rings_tubes_through_lua_and_loops_by_itself() {
+    // Bout en bout (instrument `tube()`, 25 octobre 2026) : billes → débuts de
+    // contact (`Physics::take_hits`) → `obj.hit` dans le script du tube →
+    // `tube(note, force)` → note synthétisée (mise en cache par `Audio`, même
+    // sans périphérique audio) ; puis le bac relance la scène tout seul.
+    let mut app = AppState::new();
+    app.load_carillon_demo();
+    app.playing = true;
+    app.advance_play();
+    let key = |note: &str| format!("tube:{:.2}", crate::runtime::sfx::note_hz(note).unwrap());
+    let mut restarted = false;
+    let mut last_time = app.time;
+    for step in 0..60 * 13 {
+        app.sim_step(1.0 / 60.0);
+        if step == 60 * 3 {
+            // Mélodie (couloir 1) jouée, basse (couloir 3, lâchée à 6 s) pas encore.
+            assert!(app.audio.is_cached(&key("A4")), "La4 aurait dû sonner");
+            assert!(app.audio.is_cached(&key("C#5")), "Do#5 aurait dû sonner");
+            assert!(!app.audio.is_cached(&key("A2")), "La2 trop tôt");
+        }
+        restarted |= app.time < last_time;
+        last_time = app.time;
+    }
+    for note in ["E5", "F5", "G5", "A5", "A2", "G2", "F2", "E2", "E3"] {
+        assert!(app.audio.is_cached(&key(note)), "{note} n'a jamais sonné");
+    }
+    assert!(app.script_errors.is_empty(), "{:?}", app.script_errors);
+    assert!(
+        restarted,
+        "le bac aurait dû relancer la scène après la dernière bille"
+    );
+}

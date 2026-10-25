@@ -522,6 +522,8 @@ pub enum DemoKind {
     Tower,
     TempleRun,
     Components,
+    /// Carillon à billes — instrument Lua `tube()` sur débuts de contact.
+    Carillon,
     AiDuel,
     Mmorpg,
     Roguelike,
@@ -595,6 +597,7 @@ impl UiActions {
             (&mut self.load_tower, DemoKind::Tower),
             (&mut self.load_temple_run, DemoKind::TempleRun),
             (&mut self.load_components_demo, DemoKind::Components),
+            (&mut self.load_carillon, DemoKind::Carillon),
             (&mut self.load_ai_duel, DemoKind::AiDuel),
             (&mut self.load_mmorpg, DemoKind::Mmorpg),
             (&mut self.load_roguelike, DemoKind::Roguelike),
@@ -694,6 +697,8 @@ pub struct UiActions {
     pub load_temple_run: bool,
     /// « Scène exemple » (composants optionnels) : référence minimale, pas un niveau.
     pub load_components_demo: bool,
+    /// « Carillon à billes » : billes qui font sonner des tubes accordés (`tube()`).
+    pub load_carillon: bool,
     /// « Démo Vagues de zombies » : jeu local vs ordinateur, manches de monstres.
     pub load_ai_duel: bool,
     /// « Démo MMORPG » : arène minimale dédiée au test multijoueur PC ↔ mobile.
@@ -3885,9 +3890,10 @@ fn inspector_panel(
                                 "Variables : obj.x/y/z, obj.rx/ry/rz (°), obj.sx/sy/sz, \
                                  obj.r/g/b, obj.tapped, obj.touch_started, obj.touching, \
                                  obj.touch_ended, obj.triggered, obj.overlapped, \
-                                 obj.overlap_names, dt, time, input.jx/jy, \
+                                 obj.overlap_names, obj.hit, obj.hit_speed, \
+                                 obj.hit_names, dt, time, input.jx/jy, \
                                  input.btn.<nom>, tilt.x/y, vibrate(ms), set_health(0..1), \
-                                 add_item(kind, n)",
+                                 add_item(kind, n), tube(note, force)",
                             );
                             ui.add(
                                 egui::TextEdit::multiline(&mut obj.script)

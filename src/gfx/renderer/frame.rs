@@ -1691,6 +1691,7 @@ fn perform_scene_switch(
             DemoKind::Tower => app.load_tower_demo(),
             DemoKind::TempleRun => app.load_temple_run_demo(),
             DemoKind::Components => app.load_components_demo(),
+            DemoKind::Carillon => app.load_carillon_demo(),
             DemoKind::AiDuel => app.load_zombies_demo(),
             DemoKind::Mmorpg => app.load_mmorpg_demo(),
             DemoKind::Roguelike => app.load_roguelike_demo(),

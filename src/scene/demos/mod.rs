@@ -235,6 +235,7 @@ mod tower;
 
 mod temple_run;
 
+mod carillon;
 mod components;
 
 mod zombies;

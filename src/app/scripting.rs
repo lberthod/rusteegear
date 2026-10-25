@@ -93,6 +93,19 @@ pub(super) fn run_script(
         names.set(n + 1, name.as_str())?;
     }
     obj.set("overlap_names", names)?;
+    // `obj.hit` (25 octobre 2026, instrument `tube()`) : vrai le pas où un autre
+    // objet **commence** à toucher celui-ci (contact solide, pas une zone) —
+    // `obj.hit_speed` = vitesse d'impact (m/s), `obj.hit_names` = noms (1..n).
+    // Cf. `Physics::take_hits` et `script_ctx::set_object_hit`.
+    super::script_ctx::with_object_hit(|speed, hit_names| -> mlua::Result<()> {
+        obj.set("hit", !hit_names.is_empty())?;
+        obj.set("hit_speed", speed)?;
+        let t = lua.create_table()?;
+        for (n, name) in hit_names.iter().enumerate() {
+            t.set(n + 1, name.as_str())?;
+        }
+        obj.set("hit_names", t)
+    })?;
     // `obj.anim` : clip actuellement joué, lu en écriture après l'appel pour
     // piloter la FSM depuis Lua (`obj.anim = "run"` démarre un fondu enchaîné vers ce
     // clip). N'existe que pour les objets skinnés ; ignoré silencieusement sinon, comme
@@ -251,6 +264,24 @@ pub(super) fn run_script(
         sfx_ref.push(super::script_ctx::sfx_event(&name))?;
         Ok(())
     })?;
+    // `tube(note, force)` : note de tube frappé (carillon de machine à billes,
+    // `runtime::sfx::play_tube`) — `note` = nom (`"A3"`, `"C#4"`) ou Hz,
+    // `force` 0..1 (1 par défaut). Typiquement : `if obj.hit then tube("E4",
+    // obj.hit_speed / 5) end` dans le script du tube.
+    let tube_ref = emit_tbl.clone();
+    let tube = lua.create_function(move |_, (note, force): (mlua::Value, Option<f32>)| {
+        let name = note
+            .as_string()
+            .and_then(|s| s.to_str().ok().map(|s| s.to_string()));
+        let hz = super::script_ctx::tube_note_hz(
+            name.as_deref(),
+            note.as_number()
+                .or_else(|| note.as_integer().map(|i| i as f64)),
+        )
+        .map_err(mlua::Error::runtime)?;
+        tube_ref.push(super::script_ctx::tube_event(hz, force.unwrap_or(1.0)))?;
+        Ok(())
+    })?;
     let sky_ref = emit_tbl.clone();
     let set_sky = lua.create_function(
         move |_, (hr, hg, hb, zr, zg, zb): (f32, f32, f32, f32, f32, f32)| {
@@ -373,6 +404,7 @@ pub(super) fn run_script(
     g.set("teleport", teleport)?;
     g.set("hud_text", hud_text)?;
     g.set("sfx", sfx)?;
+    g.set("tube", tube)?;
     let rs_ref = emit_tbl.clone();
     let restart = lua.create_function(move |_, ()| {
         rs_ref.push("sys:restart".to_string())?;

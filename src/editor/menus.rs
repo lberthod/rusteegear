@@ -261,6 +261,17 @@ pub(super) fn menu_fichier(
                     actions.load_components_demo = true;
                     ui.close();
                 }
+                if ui
+                    .button("🎵  Carillon à billes (tube())")
+                    .on_hover_text(
+                        "Des billes dévalent des tubes accordés et jouent le thème de Zelda : \
+                         instrument Lua tube(note, force) déclenché par obj.hit",
+                    )
+                    .clicked()
+                {
+                    actions.load_carillon = true;
+                    ui.close();
+                }
             });
         });
         ui.separator();

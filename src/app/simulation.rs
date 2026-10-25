@@ -2242,6 +2242,26 @@ impl AppState {
             }
             None => HashMap::new(),
         };
+        // Débuts de contact solide (`obj.hit`, instrument `tube()`) survenus
+        // depuis la boucle de scripts précédente, côté **chacun** des deux objets :
+        // vitesse d'impact la plus forte et noms de ce qui l'a touché.
+        let hit_info: HashMap<usize, (f32, Vec<String>)> = match self.physics.as_mut() {
+            Some(phys) => {
+                let mut map: HashMap<usize, (f32, Vec<String>)> = HashMap::new();
+                for (a, b, speed) in phys.take_hits() {
+                    for (me, other) in [(a, b), (b, a)] {
+                        let Some(o) = self.scene.objects.get(other) else {
+                            continue;
+                        };
+                        let entry = map.entry(me).or_default();
+                        entry.0 = entry.0.max(speed);
+                        entry.1.push(o.name.clone());
+                    }
+                }
+                map
+            }
+            None => HashMap::new(),
+        };
         // `spawn()`/`obj:destroy()` : accumulés pendant la boucle des
         // scripts, appliqués après — jamais pendant, `scene.objects` est emprunté
         // mutable par l'itération ci-dessous.
@@ -2416,6 +2436,7 @@ impl AppState {
                 let mut item_adds_this_obj: Vec<(crate::scene::ItemKind, u32)> = Vec::new();
                 super::script_ctx::set_object_visible(obj.visible);
                 super::script_ctx::set_object_fx(obj.emissive, obj.opacity);
+                super::script_ctx::set_object_hit(hit_info.get(&idx));
                 super::script_ctx::set_pose_wanted(super::script_ctx::script_reads_pose(
                     &obj.script,
                 ));
@@ -2524,6 +2545,7 @@ impl AppState {
                 let mut item_adds_this_obj: Vec<(crate::scene::ItemKind, u32)> = Vec::new();
                 super::script_ctx::set_object_visible(obj.visible);
                 super::script_ctx::set_object_fx(obj.emissive, obj.opacity);
+                super::script_ctx::set_object_hit(hit_info.get(&idx));
                 super::script_ctx::set_pose_wanted(super::script_ctx::script_reads_pose(
                     &obj.script,
                 ));
@@ -2942,6 +2964,16 @@ impl AppState {
             }
             None => true,
         });
+        // `tube(note, force)` : notes de tube frappé (carillon à billes).
+        events_out.retain(
+            |e| match super::script_ctx::parse_scalar_list(e, "tube", 2) {
+                Some(v) => {
+                    crate::runtime::sfx::play_tube(&mut self.audio, v[0], v[1]);
+                    false
+                }
+                None => true,
+            },
+        );
         // Zones de jeu (plateformer 2D) : `gravity(s)`, `wind(x)`, `slow(f, s)`,
         // `set_camera(h)`, `shake(f)`.
         let run_time = self.run_time;

@@ -454,6 +454,13 @@ impl Audio {
         self.duck();
     }
 
+    /// Un son est-il déjà en cache sous `key` ? Permet à un appelant dont la
+    /// synthèse est coûteuse (`sfx::play_tube`) de ne générer le WAV qu'au
+    /// premier appel — `play_bytes` ignore de toute façon `bytes` ensuite.
+    pub fn is_cached(&self, key: &str) -> bool {
+        self.cache.contains_key(key)
+    }
+
     /// Voix en boucle pilotée (moteur, pneus…) : la première fois, décode `wav` (WAV complet,
     /// bouclé sur toute sa durée) et la lance ; ensuite, ajuste seulement sa hauteur
     /// (`rate`, 1.0 = normale) et son volume (`gain`, 0..1) avec un lissage de ~50 ms. À appeler

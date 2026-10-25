@@ -134,6 +134,7 @@ fn ensure_host_functions(lua: &mut Lua) -> LuaResult<()> {
         ("teleport", host_teleport),
         ("hud_text", host_hud_text),
         ("sfx", host_sfx),
+        ("tube", host_tube),
         ("restart", host_restart),
         ("set_light", host_set_light),
         ("set_ambient", host_set_ambient),
@@ -346,6 +347,22 @@ fn host_hud_text(state: &mut LuaState) -> LuaResult<u32> {
 fn host_sfx(state: &mut LuaState) -> LuaResult<u32> {
     let name = arg_str(state, 0)?;
     let event = crate::app::script_ctx::sfx_event(&name);
+    ACCUM.with(|a| a.borrow_mut().events_out.push(event));
+    Ok(0)
+}
+
+/// `tube(note, force)` — même contrat que `scripting::run_script` (cf. sa doc).
+fn host_tube(state: &mut LuaState) -> LuaResult<u32> {
+    let hz = match state.stack_get(state.base) {
+        Val::Num(n) => crate::app::script_ctx::tube_note_hz(None, Some(n)),
+        _ => {
+            let name = arg_str(state, 0).ok();
+            crate::app::script_ctx::tube_note_hz(Some(name.as_deref().unwrap_or("")), None)
+        }
+    }
+    .map_err(runtime_error)?;
+    let force = arg_num_or(state, 1, 1.0) as f32;
+    let event = crate::app::script_ctx::tube_event(hz, force);
     ACCUM.with(|a| a.borrow_mut().events_out.push(event));
     Ok(0)
 }
@@ -768,6 +785,17 @@ pub(super) fn run_script_web(
     }
     let names_key = lua.create_string(b"overlap_names");
     lua_try!(lua.table_raw_set(&obj, names_key, Val::Table(names.gc_ref())));
+    // Débuts de contact (`obj.hit`…) — même contrat que `scripting::run_script`.
+    let (hit_speed, hit_names) = crate::app::script_ctx::with_object_hit(|s, n| (s, n.to_vec()));
+    lua_try!(set_bool(lua, &obj, "hit", !hit_names.is_empty()));
+    lua_try!(set_num(lua, &obj, "hit_speed", hit_speed as f64));
+    let hits = lua.create_table();
+    for (n, name) in hit_names.iter().enumerate() {
+        let v = lua.create_string(name.as_bytes());
+        lua_try!(lua.table_raw_set(&hits, Val::Num((n + 1) as f64), v));
+    }
+    let hits_key = lua.create_string(b"hit_names");
+    lua_try!(lua.table_raw_set(&obj, hits_key, Val::Table(hits.gc_ref())));
     lua_try!(set_str(
         lua,
         &obj,

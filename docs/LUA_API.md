@@ -45,6 +45,12 @@ Drapeaux **lecture seule**, posés par le moteur et remis à zéro à chaque pas
 | `obj.touch_ended` | l'appui vient d'être relâché (une seule frame). |
 | `obj.triggered` | le joueur est dans cette **🎯 Zone de déclenchement** (intersection des volumes, tant que ça dure). |
 | `obj.exited` | le joueur **vient de sortir** de la zone (le pas où le contact cesse — pas « n'est pas dedans »). |
+| `obj.hit` | un autre objet **commence** à toucher celui-ci (contact solide entre corps physiques — bille qui tombe sur un tube, caisse qui heurte un mur). Un seul pas par contact : une bille posée qui reste en place ne le redéclenche pas. Calculé seulement si un script de la scène lit `obj.hit` (coût nul sinon). |
+
+Valeurs associées à `obj.hit` (lecture seule) : `obj.hit_speed` — vitesse
+d'impact en m/s (composante normale de la vitesse relative, mesurée avant le
+choc ; ~2,5 m/s pour une bille tombée de 40 cm) — et `obj.hit_names`, noms des
+objets qui viennent de le toucher (table 1..n).
 
 Méthode :
 
@@ -100,6 +106,7 @@ tapis d'usine), en plus du déplacement de la plateforme s'il y en a un.
 | `set_health(v)` | — | Fixe la barre de vie du HUD à `v` (0..1). |
 | `damage(v)` | — | Retire `v` à la vie (cumulatif dans la frame, borné 0..1) — `damage(999)` pour une zone mortelle. |
 | `sfx(nom)` | — | Joue un effet sonore synthétisé du moteur (`runtime::sfx`) : `jump`, `pickup`, `win`, `lose`, `hit`, `defeat`, `wave`, `ally`, `wake`. Appelé par chaque objet qui exécute le script : sur un objet à plusieurs parties, ne le déclencher que depuis le corps. |
+| `tube(note, force)` | — | Instrument : joue une note de **tube frappé** (carillon de machine à billes, `runtime::sfx::play_tube`). `note` = nom anglo-saxon (`"A4"` = 440 Hz, `"C#3"`, `"Bb2"`) ou fréquence en Hz ; `force` 0..1 (1 par défaut) règle le volume. Usage type dans le script du tube : `if obj.hit then tube("E4", obj.hit_speed / 3) end`. Note inconnue → erreur de script. Démo : Démos › Carillon à billes. |
 | `set_sky(hr, hg, hb, zr, zg, zb)` | — | Couleurs (linéaires) de l'horizon et du zénith de `Scene::sky` — un ciel par zone dans une scène unique (mode plateformer 2D). Le brouillard prend la couleur du zénith. |
 | `set_light(i, x, y, z, r, g, b, intensité, portée)` | — | Lumière ponctuelle `i` (0..7) de `Scene::point_lights`, créée si besoin ; portée 0 = éteinte. Une scène unique peut ainsi éclairer chaque zone différemment (lampe qui suit le joueur, lave qui pulse…). |
 | `set_ambient(a)` | — | Lumière ambiante de la scène (`Scene::light.ambient`, 0..2). |
@@ -109,7 +116,7 @@ tapis d'usine), en plus du déplacement de la plateforme s'il y en a un.
 | `slow(f, s)` | — | Échelle de vitesse de course (0,2..2) pendant `s` secondes. |
 | `set_camera(h)` | — | Hauteur orthographique de la caméra de jeu (6..30), 0 = celle de la scène. |
 | `shake(f)` | — | Secousse de caméra (0..1), cumulée au maximum avec celle en cours. |
-| `restart()` | — | Rejoue le niveau (même séquence qu'une mort, cause `abandon`). |
+| `restart()` | — | Rejoue le niveau (même séquence qu'une mort, cause `abandon`). Dans une scène **sans joueur pilotable** (carillon à billes…), relance directement la scène, `save` remis à zéro. |
 | `reverb(mix)` | — | Réverbération du bus SFX (0..1, transition 0,5 s) ; le dernier appel du pas l'emporte. |
 | `vibrate(ms)` | — | Demande un retour haptique — **aujourd'hui seulement journalisé**, sur toutes les cibles. |
 | `checkpoint(x, y, z)` | — | Point de réapparition du joueur après une mort en mode plateformer 2D (sinon : position de départ). Appliqué après la boucle des scripts ; le dernier appel du pas l'emporte. |

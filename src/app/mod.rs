@@ -2241,9 +2241,20 @@ impl AppState {
         if self.pending_respawn.is_some() || !self.playing {
             return;
         }
-        if let Some(p) = self.player_position() {
+        // Vrai joueur pilotable seulement (`player_indices`) : `player_position`
+        // retombe sur le premier objet scripté quelconque, et ferait « mourir »
+        // en débris un décor (le premier tube du carillon à billes).
+        if let Some(p) = self
+            .player_indices()
+            .first()
+            .map(|&i| self.scene.objects[i].transform.position)
+        {
             self.rage_death_cause_override = Some("abandon".to_string());
             self.rage_death_start(p);
+        } else {
+            // Scène sans joueur (carillon à billes, mécanisme qui tourne en
+            // boucle) : rien à faire « mourir », on rejoue la scène telle quelle.
+            self.restart_game();
         }
     }
 

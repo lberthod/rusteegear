@@ -565,6 +565,9 @@ impl Physics {
             speed_scale: 1.0,
             collider_owner,
             sensors,
+            track_hits: scene.objects.iter().any(|o| o.script.contains("obj.hit")),
+            touching: std::collections::HashSet::new(),
+            hits: Vec::new(),
             query_cache: std::cell::RefCell::new(None),
         }
     }

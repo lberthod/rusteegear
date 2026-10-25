@@ -40,6 +40,7 @@ const DEMO_NAMES: &[&str] = &[
     "reeduc",
     "reeducation",
     "components",
+    "carillon",
     "hameau",
     "player",
 ];
@@ -364,6 +365,10 @@ impl AppState {
                 Some("components") => {
                     self.load_components_demo();
                     "démo composants chargée".into()
+                }
+                Some("carillon") => {
+                    self.load_carillon_demo();
+                    "carillon à billes chargé (lance Play pour l'entendre)".into()
                 }
                 Some("herroad") => {
                     self.load_herroad_demo();

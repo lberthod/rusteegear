@@ -223,6 +223,18 @@ pub struct Physics {
     /// (index d'objet, collider **capteur**) des zones de déclenchement
     /// (`SceneObject::trigger`) — cf. `sensor_overlaps`.
     sensors: Vec<(usize, ColliderHandle)>,
+    /// Suivi des **débuts de contact** solides (`obj.hit`, cf. `take_hits`) :
+    /// actif seulement si un script de la scène lit `obj.hit` — sans ça, aucun
+    /// coût par pas (parcours de toutes les paires de contact) pour les scènes
+    /// qui ne s'en servent pas.
+    track_hits: bool,
+    /// Paires d'objets (index triés) en contact solide au dernier pas — un
+    /// contact n'est signalé qu'à son **début**, pas tant qu'il dure (une bille
+    /// posée sur un tube ne le refait pas sonner à chaque pas).
+    touching: std::collections::HashSet<(usize, usize)>,
+    /// Débuts de contact accumulés depuis le dernier `take_hits` : (objet a,
+    /// objet b, vitesse relative d'impact en m/s, mesurée avant le pas).
+    hits: Vec<(usize, usize, f32)>,
     /// BVH de requête mémoïsée entre deux mutations du monde (cf.
     /// `with_query_bvh`) : les sondes des créatures lancent jusqu'à
     /// 60 rayons par tick sur une scène dense — reconstruire la BVH jetable à
@@ -256,6 +268,15 @@ impl Physics {
             }
         }
         out
+    }
+
+    /// Débuts de contact solide (objet a, objet b, vitesse d'impact m/s)
+    /// survenus depuis le dernier appel — vidés à la lecture. Exposés aux
+    /// scripts des **deux** objets via `obj.hit`/`obj.hit_speed`/`obj.hit_names`
+    /// (instrument `tube()` : la note sonne quand une bille touche le tube).
+    /// Toujours vide si aucun script de la scène ne lit `obj.hit` (cf. `track_hits`).
+    pub fn take_hits(&mut self) -> Vec<(usize, usize, f32)> {
+        std::mem::take(&mut self.hits)
     }
 
     /// Nombre d'articulations (`SceneObject::joint`) réellement construites.
