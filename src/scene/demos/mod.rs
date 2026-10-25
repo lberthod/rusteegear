@@ -236,6 +236,9 @@ mod tower;
 mod temple_run;
 
 mod carillon;
+mod crowd;
+#[cfg(test)]
+pub(crate) use crowd::CROWD_ROWS;
 mod components;
 
 mod zombies;

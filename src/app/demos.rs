@@ -356,6 +356,22 @@ impl AppState {
         self.clear_selection();
     }
 
+    /// Charge la démo **Crowd runner** (cf. `Scene::crowd_demo`) : portes +/×/−,
+    /// armée qui tire sur une horde puis un boss, tout en Lua.
+    pub fn load_crowd_demo(&mut self) {
+        self.push_undo();
+        self.scene = Scene::crowd_demo();
+        self.scene_file = None;
+        self.async_load.imported_dirty = true;
+        self.hud_health = None;
+        self.fx.damage_flash = 0.0;
+        self.fx.camera_shake = 0.0;
+        self.fx.attack_flash = 0.0;
+        self.wave = 0;
+        self.is_leveled_demo = false;
+        self.clear_selection();
+    }
+
     /// Charge la démo **Carillon à billes** (cf. `Scene::carillon_demo`) : vitrine
     /// de l'instrument Lua `tube(note, force)`, sans joueur ni combat.
     pub fn load_carillon_demo(&mut self) {

@@ -4083,3 +4083,52 @@ fn carillon_demo_rings_tubes_through_lua_and_loops_by_itself() {
         "le bac aurait dû relancer la scène après la dernière bille"
     );
 }
+
+/// Joue le crowd runner en pilotant aux flèches (`tilt.x`) : avant chaque
+/// rangée de portes, se range du côté que `choose` désigne. Rend le message de
+/// fin (`hud_text("msg")`) et l'effectif maximal vu dans le HUD.
+fn play_crowd(choose: impl Fn(usize) -> bool) -> (String, u32) {
+    use crate::scene::demos::CROWD_ROWS;
+    let mut app = AppState::new();
+    app.load_crowd_demo();
+    app.playing = true;
+    app.advance_play();
+    let mut best = 0;
+    for _ in 0..60 * 60 {
+        // Le Chef (caméra) court 5 m devant l'armée.
+        let army_z = app.scene.objects[0].transform.position.z + 5.0;
+        let next = CROWD_ROWS.iter().position(|r| r.0 < army_z - 0.5);
+        app.input_state.tilt.0 = match next {
+            Some(k) if choose(k) => 1.0,
+            Some(_) => -1.0,
+            None => 0.0,
+        };
+        app.sim_step(1.0 / 60.0);
+        assert!(app.script_errors.is_empty(), "{:?}", app.script_errors);
+        if let Some(n) = app
+            .hud_texts
+            .get("armee")
+            .and_then(|t| t.split(' ').next())
+            .and_then(|n| n.parse::<u32>().ok())
+        {
+            best = best.max(n);
+        }
+        if let Some(msg) = app.hud_texts.get("msg").filter(|m| !m.is_empty()) {
+            return (msg.clone(), best);
+        }
+    }
+    ("(pas de fin)".into(), best)
+}
+
+#[test]
+fn crowd_demo_best_gates_beat_the_boss_and_worst_gates_lose() {
+    // Meilleur chemin : +4 (le x2 d'entrée est un piège), x3, x2, x2, x3, x2.
+    let best_side = [false, false, true, true, false, true];
+    let (msg, n) = play_crowd(|k| best_side[k]);
+    assert_eq!(n, 360, "effectif du meilleur chemin");
+    assert_eq!(msg, "VICTOIRE !");
+    // Toujours à gauche : +4, x3, −8, +25, x3, +40 = 136, trop peu pour la horde.
+    let (msg, n) = play_crowd(|_| false);
+    assert_eq!(n, 136);
+    assert_eq!(msg, "DÉFAITE");
+}

@@ -272,6 +272,17 @@ pub(super) fn menu_fichier(
                     actions.load_carillon = true;
                     ui.close();
                 }
+                if ui
+                    .button("⚔  Crowd runner (portes, horde, boss)")
+                    .on_hover_text(
+                        "L'armée avance seule : les flèches choisissent les portes +/×/−, puis elle tire \
+                         sur une horde de 300 et affronte un boss",
+                    )
+                    .clicked()
+                {
+                    actions.load_crowd = true;
+                    ui.close();
+                }
             });
         });
         ui.separator();

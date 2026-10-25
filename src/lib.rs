@@ -2012,6 +2012,11 @@ fn make_app(player: bool) -> App {
                 force_solo_demo = true;
                 log::info!("HerRoad jouée en mode Player.");
             }
+            Some("crowd") => {
+                app.state.load_crowd_demo();
+                force_solo_demo = true;
+                log::info!("Crowd runner joué en mode Player.");
+            }
             Some("riviere") | Some("cascade") | Some("water") => {
                 app.state.load_riviere_demo();
                 // Le serveur de production (`ws.loicberthod.ch`) a été

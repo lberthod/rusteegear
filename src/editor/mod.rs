@@ -524,6 +524,8 @@ pub enum DemoKind {
     Components,
     /// Carillon à billes — instrument Lua `tube()` sur débuts de contact.
     Carillon,
+    /// Crowd runner — portes +/×/−, horde et boss (à la Top Lords).
+    Crowd,
     AiDuel,
     Mmorpg,
     Roguelike,
@@ -598,6 +600,7 @@ impl UiActions {
             (&mut self.load_temple_run, DemoKind::TempleRun),
             (&mut self.load_components_demo, DemoKind::Components),
             (&mut self.load_carillon, DemoKind::Carillon),
+            (&mut self.load_crowd, DemoKind::Crowd),
             (&mut self.load_ai_duel, DemoKind::AiDuel),
             (&mut self.load_mmorpg, DemoKind::Mmorpg),
             (&mut self.load_roguelike, DemoKind::Roguelike),
@@ -699,6 +702,8 @@ pub struct UiActions {
     pub load_components_demo: bool,
     /// « Carillon à billes » : billes qui font sonner des tubes accordés (`tube()`).
     pub load_carillon: bool,
+    /// « Crowd runner » : armée qui grossit aux portes, horde puis boss.
+    pub load_crowd: bool,
     /// « Démo Vagues de zombies » : jeu local vs ordinateur, manches de monstres.
     pub load_ai_duel: bool,
     /// « Démo MMORPG » : arène minimale dédiée au test multijoueur PC ↔ mobile.

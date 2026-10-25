@@ -41,6 +41,7 @@ const DEMO_NAMES: &[&str] = &[
     "reeducation",
     "components",
     "carillon",
+    "crowd",
     "hameau",
     "player",
 ];
@@ -365,6 +366,10 @@ impl AppState {
                 Some("components") => {
                     self.load_components_demo();
                     "démo composants chargée".into()
+                }
+                Some("crowd") => {
+                    self.load_crowd_demo();
+                    "crowd runner chargé (lance Play, flèches gauche/droite pour les portes)".into()
                 }
                 Some("carillon") => {
                     self.load_carillon_demo();
