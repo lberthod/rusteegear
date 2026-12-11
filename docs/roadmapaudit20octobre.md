@@ -40,6 +40,7 @@ Côté architecture, la dette repart à la hausse : 124 290 lignes (+68 % depuis
 | 1.5 bac à sable Lua natif + web, budget de lignes, tas plafonné | `ae5f16f` | ✅ ; web redéployé par Pages, **water.loicberthod.ch à reconstruire** |
 | 1.6 jeton du pont pilot | `dccb263` | ✅ |
 | 1.7-1.8 relais Ball par salon, limites, repli `ws://` après échec TLS seulement | `b99229b` | ✅ code, vérifié en local ; **relais VPS à redéployer, APK Ball et Ball-PC à reconstruire** |
+| 4.1 registre de démos (`app/demo_registry.rs`, table `DEMOS`) : menu, console, `--demo=`/`?scene=` et `SceneSwitch` lus depuis une seule table ; `DemoKind` et 17 drapeaux `UiActions` supprimés ; chargeurs factorisés (`load_demo_scene`) | (11/12) | ✅ 1102 tests + 5 nouveaux, clippy/fmt verts, vérifié au pilot. Nouvelle démo = scène + 1 entrée |
 
 Déploiement du 2026-10-20 (`a4fa337`, `scripts/deploy_vps.sh`) : serveur et relais Ball
 reconstruits, écoute `127.0.0.1` (override systemd `listen-local.conf`), smoke wss OK. Vérifié en

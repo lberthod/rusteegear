@@ -7,7 +7,20 @@
 //! ouvert juste avant, Cmd+S doit redemander où enregistrer.
 
 use super::AppState;
+use super::multiplayer::{RoundObjective, WorldKind};
 use crate::scene::Scene;
+
+/// Réglages propres à une démo, appliqués par `AppState::load_demo_scene` en
+/// plus de la remise à zéro commune. `None` laisse la valeur courante en place.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct DemoSetup {
+    /// Mode de manche (Boss, Escorte, Survie…).
+    pub objective: Option<RoundObjective>,
+    /// Monde multijoueur que rejoint un code de salon vide.
+    pub world: Option<WorldKind>,
+    /// Victoire = niveau suivant (`next_level`) plutôt que relance de la scène.
+    pub leveled: bool,
+}
 
 impl AppState {
     /// Charge la scène embarquée (jeu exporté) à la place de la démo : appelé en mode Player.
@@ -15,7 +28,7 @@ impl AppState {
         self.scene = Scene::embedded_player();
         self.scene_file = None;
         self.selection = None;
-        self.world = super::multiplayer::WorldKind::Hameau;
+        self.world = WorldKind::Hameau;
     }
 
     /// Variante serveur de `use_embedded_scene` : clone d'un prototype gardé
@@ -28,7 +41,7 @@ impl AppState {
         self.scene = Scene::embedded_player_cached();
         self.scene_file = None;
         self.selection = None;
-        self.world = super::multiplayer::WorldKind::Hameau;
+        self.world = WorldKind::Hameau;
     }
 
     /// Remplace la scène par `scene`, construite ailleurs (RageQuit embarqué
@@ -42,136 +55,89 @@ impl AppState {
         self.clear_selection();
     }
 
-    /// Charge la démo mobile prête à jouer (avec historique pour annuler).
-    pub fn load_mobile_demo(&mut self) {
+    /// Remise à zéro commune à toutes les démos : remplace la scène (avec
+    /// historique pour annuler), la détache de son fichier, efface vie, effets,
+    /// manche et sélection, puis applique les réglages propres à la démo.
+    pub(crate) fn load_demo_scene(&mut self, scene: Scene, setup: DemoSetup) {
         self.push_undo();
-        self.scene = Scene::mobile_demo();
+        self.scene = scene;
         self.scene_file = None;
-        self.async_load.imported_dirty = true;
-        self.is_leveled_demo = false;
-        self.clear_selection();
-    }
-
-    /// Charge la démo gameplay complète (joystick/gyro/saut/zone/vie/tap).
-    pub fn load_gameplay_demo(&mut self) {
-        self.push_undo();
-        self.scene = Scene::gameplay_demo();
-        self.scene_file = None;
+        if let Some(objective) = setup.objective {
+            self.objective = objective;
+        }
+        if let Some(world) = setup.world {
+            self.world = world;
+        }
         self.async_load.imported_dirty = true;
         self.hud_health = None;
         self.fx.damage_flash = 0.0;
         self.fx.camera_shake = 0.0;
         self.fx.attack_flash = 0.0;
         self.wave = 0;
-        self.is_leveled_demo = false;
+        self.is_leveled_demo = setup.leveled;
         self.clear_selection();
+    }
+
+    /// Charge la démo mobile prête à jouer (avec historique pour annuler).
+    pub fn load_mobile_demo(&mut self) {
+        self.load_demo_scene(Scene::mobile_demo(), DemoSetup::default());
+    }
+
+    /// Charge la démo gameplay complète (joystick/gyro/saut/zone/vie/tap).
+    pub fn load_gameplay_demo(&mut self) {
+        self.load_demo_scene(Scene::gameplay_demo(), DemoSetup::default());
     }
 
     /// Charge la démo « contrôleur » : joueur pilotable au joystick + saut, sans script.
     pub fn load_controller_demo(&mut self) {
         self.level = 1;
-        self.push_undo();
-        self.scene = Scene::controller_demo();
-        self.scene_file = None;
-        self.async_load.imported_dirty = true;
-        self.hud_health = None;
-        self.fx.damage_flash = 0.0;
-        self.fx.camera_shake = 0.0;
-        self.fx.attack_flash = 0.0;
-        self.wave = 0;
-        self.is_leveled_demo = true;
-        self.clear_selection();
+        self.load_demo_scene(
+            Scene::controller_demo(),
+            DemoSetup {
+                leveled: true,
+                ..DemoSetup::default()
+            },
+        );
     }
 
     /// Charge la démo « Tour d'ascension » (cf. `Scene::tower_demo`) : style de jeu
     /// différent de la démo contrôleur — platforming vertical pur, sans combat.
     pub fn load_tower_demo(&mut self) {
-        self.push_undo();
-        self.scene = Scene::tower_demo();
-        self.scene_file = None;
-        self.async_load.imported_dirty = true;
-        self.hud_health = None;
-        self.fx.damage_flash = 0.0;
-        self.fx.camera_shake = 0.0;
-        self.fx.attack_flash = 0.0;
-        self.wave = 0;
-        self.is_leveled_demo = false;
-        self.clear_selection();
+        self.load_demo_scene(Scene::tower_demo(), DemoSetup::default());
     }
 
     /// Charge la démo « Course infinie » (cf. `Scene::temple_run_demo`) : 3ᵉ style de jeu
     /// — course automatique, changement de voie, obstacles à esquiver/sauter.
     pub fn load_temple_run_demo(&mut self) {
-        self.push_undo();
-        self.scene = Scene::temple_run_demo();
-        self.scene_file = None;
-        self.async_load.imported_dirty = true;
-        self.hud_health = None;
-        self.fx.damage_flash = 0.0;
-        self.fx.camera_shake = 0.0;
-        self.fx.attack_flash = 0.0;
-        self.wave = 0;
-        self.is_leveled_demo = false;
-        self.clear_selection();
+        self.load_demo_scene(Scene::temple_run_demo(), DemoSetup::default());
     }
 
     /// Charge la démo « Vagues de zombies » (cf. `Scene::zombies_demo`) : jeu local
     /// contre l'ordinateur, sans réseau — manches de monstres poursuivant le joueur.
     pub fn load_zombies_demo(&mut self) {
-        self.push_undo();
-        self.scene = Scene::zombies_demo();
-        self.scene_file = None;
-        self.async_load.imported_dirty = true;
-        self.hud_health = None;
-        self.fx.damage_flash = 0.0;
-        self.fx.camera_shake = 0.0;
-        self.fx.attack_flash = 0.0;
-        self.wave = 0;
-        self.is_leveled_demo = false;
-        self.clear_selection();
+        self.load_demo_scene(Scene::zombies_demo(), DemoSetup::default());
     }
 
     /// Ouvre dans l'éditeur la scène de base du MMORPG (`assets/player_scene.json`,
     /// embarquée via `Scene::embedded_player`) : la même scène que jouent le site
     /// web et les builds Player, avec historique pour pouvoir annuler.
     pub fn load_embedded_player_scene(&mut self) {
-        self.push_undo();
-        self.scene = Scene::embedded_player();
-        self.scene_file = None;
-        self.async_load.imported_dirty = true;
-        self.hud_health = None;
-        self.fx.damage_flash = 0.0;
-        self.fx.camera_shake = 0.0;
-        self.fx.attack_flash = 0.0;
-        self.wave = 0;
-        self.is_leveled_demo = false;
-        self.clear_selection();
+        self.load_demo_scene(Scene::embedded_player(), DemoSetup::default());
     }
 
     /// Charge la démo « MMORPG » (cf. `Scene::mmorpg_demo`) : arène minimale sans
     /// monstres/manches, dédiée au test multijoueur PC ↔ mobile.
     pub fn load_mmorpg_demo(&mut self) {
-        self.push_undo();
-        self.scene = Scene::mmorpg_demo();
-        self.scene_file = None;
+        let mut scene = Scene::mmorpg_demo();
         // Créatures retirées de la scène ouverte dans l'éditeur (17 juillet 2026,
         // demande utilisateur) : le zoo du pack « Ultimate Monsters » n'apparaît
         // plus au démarrage ni via Démos → MMORPG. Seuls les **objets** sont
         // retirés — leurs meshes restent dans `scene.imported` pour ne pas
         // décaler les indices `MeshKind::Imported` du décor, et
         // `Scene::mmorpg_demo()` reste intacte pour les tests de simulation.
-        self.scene
-            .objects
-            .retain(|o| !o.name.starts_with("Créature"));
+        scene.objects.retain(|o| !o.name.starts_with("Créature"));
+        self.load_demo_scene(scene, DemoSetup::default());
         self.seed_mmorpg_repere_prefab_instances();
-        self.async_load.imported_dirty = true;
-        self.hud_health = None;
-        self.fx.damage_flash = 0.0;
-        self.fx.camera_shake = 0.0;
-        self.fx.attack_flash = 0.0;
-        self.wave = 0;
-        self.is_leveled_demo = false;
-        self.clear_selection();
     }
 
     /// Sprint 96, preuve d'implémentation : convertit les 4 « Repère N » de la démo
@@ -212,34 +178,14 @@ impl AppState {
     /// à vider une à une (portes fermées jusqu'à la manche suivante), arme de départ
     /// tirée au sort parmi 3 profils à chaque chargement.
     pub fn load_roguelike_demo(&mut self) {
-        self.push_undo();
-        self.scene = Scene::roguelike_demo();
-        self.scene_file = None;
-        self.async_load.imported_dirty = true;
-        self.hud_health = None;
-        self.fx.damage_flash = 0.0;
-        self.fx.camera_shake = 0.0;
-        self.fx.attack_flash = 0.0;
-        self.wave = 0;
-        self.is_leveled_demo = false;
-        self.clear_selection();
+        self.load_demo_scene(Scene::roguelike_demo(), DemoSetup::default());
     }
 
     /// Charge la démo « Duel » façon Tekken/Smash Bros (cf. `Scene::brawl_demo`) : arène
     /// flottante, un seul rival à plusieurs points de vie, à achever ou à sortir de
     /// l'arène (ring out).
     pub fn load_brawl_demo(&mut self) {
-        self.push_undo();
-        self.scene = Scene::brawl_demo();
-        self.scene_file = None;
-        self.async_load.imported_dirty = true;
-        self.hud_health = None;
-        self.fx.damage_flash = 0.0;
-        self.fx.camera_shake = 0.0;
-        self.fx.attack_flash = 0.0;
-        self.wave = 0;
-        self.is_leveled_demo = false;
-        self.clear_selection();
+        self.load_demo_scene(Scene::brawl_demo(), DemoSetup::default());
     }
 
     /// Charge la démo « Boss » (cf. `Scene::boss_demo`, Sprint 8 de `sprint10audit.md`) :
@@ -248,36 +194,26 @@ impl AppState {
     /// fonctionnel différent de `Vagues` à ce jour, cf. la doc de `RoundObjective::Boss`,
     /// mais correct pour tout futur affichage/branchement spécifique au mode).
     pub fn load_boss_demo(&mut self) {
-        self.push_undo();
-        self.scene = Scene::boss_demo();
-        self.scene_file = None;
-        self.objective = crate::app::multiplayer::RoundObjective::Boss;
-        self.async_load.imported_dirty = true;
-        self.hud_health = None;
-        self.fx.damage_flash = 0.0;
-        self.fx.camera_shake = 0.0;
-        self.fx.attack_flash = 0.0;
-        self.wave = 0;
-        self.is_leveled_demo = false;
-        self.clear_selection();
+        self.load_demo_scene(
+            Scene::boss_demo(),
+            DemoSetup {
+                objective: Some(RoundObjective::Boss),
+                ..DemoSetup::default()
+            },
+        );
     }
 
     /// Charge la démo « Rééducation — mobilité guidée » (cf. `Scene::reeducation_demo`,
     /// portage de Mouvéo, 10 septembre 2026) : cibles à atteindre au poignet/genou/
     /// cheville/hanches, suivi caméra (page web) ou joystick (mode démo).
     pub fn load_reeducation_demo(&mut self) {
-        self.push_undo();
-        self.scene = Scene::reeducation_demo();
-        self.scene_file = None;
-        self.objective = crate::app::multiplayer::RoundObjective::default();
-        self.async_load.imported_dirty = true;
-        self.hud_health = None;
-        self.fx.damage_flash = 0.0;
-        self.fx.camera_shake = 0.0;
-        self.fx.attack_flash = 0.0;
-        self.wave = 0;
-        self.is_leveled_demo = false;
-        self.clear_selection();
+        self.load_demo_scene(
+            Scene::reeducation_demo(),
+            DemoSetup {
+                objective: Some(RoundObjective::default()),
+                ..DemoSetup::default()
+            },
+        );
     }
 
     /// Charge la démo « Escorte » (cf. `Scene::escorte_demo`, Sprint 7 de
@@ -286,18 +222,13 @@ impl AppState {
     /// pour que `AppState::update_round`/`is_room_lost` et le ciblage IA prioritaire
     /// (`AppState::advance_play`) s'appliquent.
     pub fn load_escorte_demo(&mut self) {
-        self.push_undo();
-        self.scene = Scene::escorte_demo();
-        self.scene_file = None;
-        self.objective = crate::app::multiplayer::RoundObjective::Escorte;
-        self.async_load.imported_dirty = true;
-        self.hud_health = None;
-        self.fx.damage_flash = 0.0;
-        self.fx.camera_shake = 0.0;
-        self.fx.attack_flash = 0.0;
-        self.wave = 0;
-        self.is_leveled_demo = false;
-        self.clear_selection();
+        self.load_demo_scene(
+            Scene::escorte_demo(),
+            DemoSetup {
+                objective: Some(RoundObjective::Escorte),
+                ..DemoSetup::default()
+            },
+        );
     }
 
     /// Charge la démo « Survie » (mode `RoundObjective::Survie`) : réutilise la scène
@@ -306,86 +237,34 @@ impl AppState {
     /// les vagues en boucle une fois la dernière vidée, plutôt que de s'arrêter à la
     /// victoire — but : survivre `SURVIE_DURATION_SECS` plutôt que vider une dernière manche.
     pub fn load_survie_demo(&mut self) {
-        self.push_undo();
-        self.scene = Scene::zombies_demo();
-        self.scene_file = None;
-        self.objective = crate::app::multiplayer::RoundObjective::Survie;
-        self.async_load.imported_dirty = true;
-        self.hud_health = None;
-        self.fx.damage_flash = 0.0;
-        self.fx.camera_shake = 0.0;
-        self.fx.attack_flash = 0.0;
-        self.wave = 0;
-        self.is_leveled_demo = false;
-        self.clear_selection();
+        self.load_demo_scene(
+            Scene::zombies_demo(),
+            DemoSetup {
+                objective: Some(RoundObjective::Survie),
+                ..DemoSetup::default()
+            },
+        );
     }
 
     /// Charge la vitrine de rendu « Rivière & cascade » (cf. `Scene::riviere_demo`) :
     /// pas de combat ni d'objectif, une promenade dans une vallée boisée.
     pub fn load_riviere_demo(&mut self) {
-        self.push_undo();
-        self.scene = Scene::riviere_demo();
-        self.scene_file = None;
-        self.async_load.imported_dirty = true;
-        self.hud_health = None;
-        self.fx.damage_flash = 0.0;
-        self.fx.camera_shake = 0.0;
-        self.fx.attack_flash = 0.0;
-        self.wave = 0;
-        self.is_leveled_demo = false;
-        self.clear_selection();
         // Salon multijoueur partagé dédié (`net::protocol::RIVIERE_LOBBY`,
         // 14 septembre 2026) : un code de salon vide au `Join` y mène plutôt
         // qu'au hameau MMORPG, cf. `app::network_client::resolve_lobby_code`.
-        self.world = super::multiplayer::WorldKind::Riviere;
+        self.load_demo_scene(
+            Scene::riviere_demo(),
+            DemoSetup {
+                world: Some(WorldKind::Riviere),
+                ..DemoSetup::default()
+            },
+        );
     }
 
     /// Charge la scène **exemple** des composants optionnels (cf. `Scene::components_demo`) :
     /// Controller/AudioSource/Combat, un seul chacun, pour référence rapide (pas un niveau).
     pub fn load_components_demo(&mut self) {
-        self.push_undo();
-        self.scene = Scene::components_demo();
-        self.scene_file = None;
-        self.async_load.imported_dirty = true;
-        self.hud_health = None;
-        self.fx.damage_flash = 0.0;
-        self.fx.camera_shake = 0.0;
-        self.fx.attack_flash = 0.0;
-        self.wave = 0;
-        self.is_leveled_demo = false;
-        self.clear_selection();
-    }
-
-    /// Charge la démo **Crowd runner** (cf. `Scene::crowd_demo`) : portes +/×/−,
-    /// armée qui tire sur une horde puis un boss, tout en Lua.
-    pub fn load_crowd_demo(&mut self) {
-        self.push_undo();
-        self.scene = Scene::crowd_demo();
-        self.scene_file = None;
-        self.async_load.imported_dirty = true;
-        self.hud_health = None;
-        self.fx.damage_flash = 0.0;
-        self.fx.camera_shake = 0.0;
-        self.fx.attack_flash = 0.0;
-        self.wave = 0;
-        self.is_leveled_demo = false;
-        self.clear_selection();
-    }
-
-    /// Charge la démo **Carillon à billes** (cf. `Scene::carillon_demo`) : vitrine
-    /// de l'instrument Lua `tube(note, force)`, sans joueur ni combat.
-    pub fn load_carillon_demo(&mut self) {
-        self.push_undo();
-        self.scene = Scene::carillon_demo();
-        self.scene_file = None;
-        self.async_load.imported_dirty = true;
-        self.hud_health = None;
-        self.fx.damage_flash = 0.0;
-        self.fx.camera_shake = 0.0;
-        self.fx.attack_flash = 0.0;
-        self.wave = 0;
-        self.is_leveled_demo = false;
-        self.clear_selection();
+        self.load_demo_scene(Scene::components_demo(), DemoSetup::default());
     }
 }
 

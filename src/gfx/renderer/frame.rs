@@ -1637,7 +1637,7 @@ fn perform_scene_switch(
     editor: &mut Editor,
     switch: crate::editor::SceneSwitch,
 ) {
-    use crate::editor::{DemoKind, SceneSwitch};
+    use crate::editor::SceneSwitch;
     // Sortie propre de Play avant de remplacer la scène (roadmap post-audit
     // UX v2 2026-09-04, 3.4) : sinon le front de sortie détecté à la frame
     // suivante réécrivait les objets de l'ancienne scène par-dessus la nouvelle.
@@ -1684,24 +1684,6 @@ fn perform_scene_switch(
             }
         }
         SceneSwitch::NewScene => app.new_scene(),
-        SceneSwitch::Demo(kind) => match kind {
-            DemoKind::Mobile => app.load_mobile_demo(),
-            DemoKind::Gameplay => app.load_gameplay_demo(),
-            DemoKind::Controller => app.load_controller_demo(),
-            DemoKind::Tower => app.load_tower_demo(),
-            DemoKind::TempleRun => app.load_temple_run_demo(),
-            DemoKind::Components => app.load_components_demo(),
-            DemoKind::Carillon => app.load_carillon_demo(),
-            DemoKind::Crowd => app.load_crowd_demo(),
-            DemoKind::AiDuel => app.load_zombies_demo(),
-            DemoKind::Mmorpg => app.load_mmorpg_demo(),
-            DemoKind::Roguelike => app.load_roguelike_demo(),
-            DemoKind::Brawl => app.load_brawl_demo(),
-            DemoKind::Boss => app.load_boss_demo(),
-            DemoKind::Escorte => app.load_escorte_demo(),
-            DemoKind::Survie => app.load_survie_demo(),
-            DemoKind::Reeducation => app.load_reeducation_demo(),
-            DemoKind::Riviere => app.load_riviere_demo(),
-        },
+        SceneSwitch::Demo(demo) => (demo.load)(app),
     }
 }

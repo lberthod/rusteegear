@@ -11,6 +11,7 @@ pub mod build_config;
 mod combat;
 mod console;
 mod debug_draw;
+pub mod demo_registry;
 mod demos;
 mod fireball;
 mod health;

@@ -29,7 +29,7 @@ fn shot(renderer: &mut Renderer, app: &mut AppState, name: &str) {
 fn main() {
     let mut renderer = pollster::block_on(Renderer::new_headless(W, H)).expect("GPU requis");
     let mut app = AppState::default();
-    app.load_crowd_demo();
+    assert!(app.load_demo("crowd"));
     app.camera.aspect = W as f32 / H as f32;
     app.playing = true;
     // Premier passage : applique la camera de jeu (angle, distance).

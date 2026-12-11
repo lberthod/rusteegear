@@ -4057,7 +4057,7 @@ fn carillon_demo_rings_tubes_through_lua_and_loops_by_itself() {
     // `tube(note, force)` → note synthétisée (mise en cache par `Audio`, même
     // sans périphérique audio) ; puis le bac relance la scène tout seul.
     let mut app = AppState::new();
-    app.load_carillon_demo();
+    assert!(app.load_demo("carillon"));
     app.playing = true;
     app.advance_play();
     let key = |note: &str| format!("tube:{:.2}", crate::runtime::sfx::note_hz(note).unwrap());
@@ -4090,7 +4090,7 @@ fn carillon_demo_rings_tubes_through_lua_and_loops_by_itself() {
 fn play_crowd(choose: impl Fn(usize) -> bool) -> (String, u32) {
     use crate::scene::demos::CROWD_ROWS;
     let mut app = AppState::new();
-    app.load_crowd_demo();
+    assert!(app.load_demo("crowd"));
     app.playing = true;
     app.advance_play();
     let mut best = 0;

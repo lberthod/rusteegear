@@ -9,12 +9,15 @@ pub(crate) const CROWD_SOLDIERS: usize = 60;
 pub(crate) const CROWD_ENEMIES: usize = 70;
 const CROWD_SHOTS: usize = 16;
 
+/// Porte : (opération `+` / `x` / `-`, valeur).
+pub(crate) type Gate = (char, u32);
+
 /// Rangées de portes : (profondeur z, porte gauche, porte droite), chaque porte
 /// = (opération `+` / `x` / `-`, valeur). On part d'un soldat ; le meilleur
 /// chemin (+4, x3, x2, x2, x3, x2) donne 360 soldats — le x2 d'entrée est un
 /// piège (2 < 5) — et les malus (−8, −20) font tomber sous la barre qui permet
 /// de franchir la horde.
-pub(crate) const CROWD_ROWS: [(f32, (char, u32), (char, u32)); 6] = [
+pub(crate) const CROWD_ROWS: [(f32, Gate, Gate); 6] = [
     (-20.0, ('+', 4), ('x', 2)),
     (-42.0, ('x', 3), ('+', 6)),
     (-64.0, ('-', 8), ('x', 2)),

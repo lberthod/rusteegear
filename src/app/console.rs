@@ -16,35 +16,11 @@ pub const CONSOLE_HELP: &str = "Commandes de la console :\n\
   spawn <prefab> <x> <y> <z> instancier un prefab\n\
   health                     état de la barre de vie\n\
   weapon <i>                 choisir l'arme i\n\
-  demo <nom> [--force]       charger une démo (mmorpg, gameplay, controleur, tower, temple, zombies, mobile, roguelike, brawl, boss, escorte, survie, reeduc, components, hameau)\n\
+  demo <nom> [--force]       charger une démo (`demo` seul : liste des noms)\n\
   restart                    recommencer la manche\n\
   undo · redo                annuler / rétablir\n\
   music <0..1> · sfx <0..1>  volumes\n\
   net_stats                  état de la connexion réseau";
-
-/// Noms acceptés par `demo <nom>` (cf. `run_console_command`).
-const DEMO_NAMES: &[&str] = &[
-    "mmorpg",
-    "gameplay",
-    "controleur",
-    "controller",
-    "tower",
-    "temple",
-    "zombies",
-    "mobile",
-    "roguelike",
-    "brawl",
-    "boss",
-    "escorte",
-    "survie",
-    "reeduc",
-    "reeducation",
-    "components",
-    "carillon",
-    "crowd",
-    "hameau",
-    "player",
-];
 
 impl AppState {
     /// Demande l'exécution d'exactement un pas fixe de simulation à la prochaine frame,
@@ -300,7 +276,9 @@ impl AppState {
             // puis la commande repasse par les gardes ci-dessous.
             "demo"
                 if (self.playing || self.was_playing)
-                    && args.first().is_some_and(|n| DEMO_NAMES.contains(n)) =>
+                    && args
+                        .first()
+                        .is_some_and(|n| super::demo_registry::find(n).is_some()) =>
             {
                 self.stop_play();
                 self.run_console_command(cmd)
@@ -310,88 +288,16 @@ impl AppState {
                  ou `demo <nom> --force` pour l'écraser"
                     .into()
             }
-            "demo" => match args.first().copied() {
-                Some("mmorpg") => {
-                    self.load_mmorpg_demo();
-                    "démo MMORPG chargée".into()
-                }
-                Some("gameplay") => {
-                    self.load_gameplay_demo();
-                    "démo gameplay chargée".into()
-                }
-                Some("controleur") | Some("controller") => {
-                    self.load_controller_demo();
-                    "démo contrôleur chargée".into()
-                }
-                Some("tower") => {
-                    self.load_tower_demo();
-                    "démo tour chargée".into()
-                }
-                Some("temple") => {
-                    self.load_temple_run_demo();
-                    "démo temple run chargée".into()
-                }
-                Some("zombies") => {
-                    self.load_zombies_demo();
-                    "démo zombies chargée".into()
-                }
-                Some("mobile") => {
-                    self.load_mobile_demo();
-                    "démo mobile chargée".into()
-                }
-                Some("roguelike") => {
-                    self.load_roguelike_demo();
-                    "démo roguelike chargée".into()
-                }
-                Some("brawl") => {
-                    self.load_brawl_demo();
-                    "démo brawl chargée".into()
-                }
-                Some("boss") => {
-                    self.load_boss_demo();
-                    "démo boss chargée".into()
-                }
-                Some("escorte") => {
-                    self.load_escorte_demo();
-                    "démo escorte chargée".into()
-                }
-                Some("survie") => {
-                    self.load_survie_demo();
-                    "démo survie chargée".into()
-                }
-                Some("reeduc") | Some("reeducation") => {
-                    self.load_reeducation_demo();
-                    "démo rééducation chargée".into()
-                }
-                Some("components") => {
-                    self.load_components_demo();
-                    "démo composants chargée".into()
-                }
-                Some("crowd") => {
-                    self.load_crowd_demo();
-                    "crowd runner chargé (lance Play, flèches gauche/droite pour les portes)".into()
-                }
-                Some("carillon") => {
-                    self.load_carillon_demo();
-                    "carillon à billes chargé (lance Play pour l'entendre)".into()
-                }
-                Some("herroad") => {
-                    self.load_herroad_demo();
-                    "HerRoad chargée (lance Play pour rouler)".into()
-                }
-                Some("riviere") | Some("cascade") => {
-                    self.load_riviere_demo();
-                    "démo rivière & cascade chargée".into()
-                }
-                Some("hameau") | Some("player") => {
-                    self.load_embedded_player_scene();
-                    "scène du jeu (hameau) chargée".into()
+            "demo" => match args.first().map(|n| (n, super::demo_registry::find(n))) {
+                Some((_, Some(demo))) => {
+                    (demo.load)(self);
+                    demo.loaded.into()
                 }
                 other => format!(
-                    "usage : demo <nom> — mmorpg, gameplay, controleur, tower, temple, zombies, \
-                     mobile, roguelike, brawl, boss, escorte, survie, reeduc, components, hameau{}",
+                    "usage : demo <nom> — {}{}",
+                    super::demo_registry::ids(),
                     other
-                        .map(|o| format!(" (reçu : « {o} »)"))
+                        .map(|(o, _)| format!(" (reçu : « {o} »)"))
                         .unwrap_or_default()
                 ),
             },

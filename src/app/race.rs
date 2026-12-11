@@ -617,20 +617,11 @@ impl RaceSession {
 impl AppState {
     /// Charge la démo HerRoad : circuit, voiture et état de course.
     pub fn load_herroad_demo(&mut self) {
-        self.push_undo();
         let (scene, layout, track) = crate::scene::demos::herroad::herroad_build();
-        self.race = Some(RaceSession::new(&scene, track, layout));
-        self.scene = scene;
-        self.scene_file = None;
-        self.async_load.imported_dirty = true;
-        self.hud_health = None;
-        self.fx.damage_flash = 0.0;
-        self.fx.camera_shake = 0.0;
-        self.fx.attack_flash = 0.0;
-        self.wave = 0;
-        self.is_leveled_demo = false;
+        let session = RaceSession::new(&scene, track, layout);
+        self.load_demo_scene(scene, super::demos::DemoSetup::default());
+        self.race = Some(session);
         self.camera.far = CAMERA_FAR;
-        self.clear_selection();
     }
 
     /// Un pas de simulation de la course (appelé au début de chaque pas fixe).

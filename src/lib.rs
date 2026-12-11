@@ -2001,41 +2001,24 @@ fn make_app(player: bool) -> App {
         // hameau MMORPG — juste avec la vallée déjà chargée à la place du
         // hameau embarqué.
         let mut force_solo_demo = false;
-        match requested_demo.as_deref() {
-            Some("reeduc") | Some("reeducation") => {
-                app.state.load_reeducation_demo();
-                force_solo_demo = true;
-                log::info!("Démo Rééducation jouée en mode Player.");
+        if let Some(name) = requested_demo.as_deref() {
+            use crate::app::demo_registry::{PlayerLaunch, find};
+            match find(name) {
+                Some(demo) if demo.player != PlayerLaunch::No => {
+                    (demo.load)(&mut app.state);
+                    force_solo_demo = demo.player == PlayerLaunch::Solo;
+                    log::info!(
+                        "Démo « {} » jouée en mode Player ({}).",
+                        demo.id(),
+                        if force_solo_demo {
+                            "solo"
+                        } else {
+                            "écran d'accueil multijoueur"
+                        }
+                    );
+                }
+                _ => log::warn!("Démo inconnue « {name} » — scène embarquée à la place."),
             }
-            Some("herroad") => {
-                app.state.load_herroad_demo();
-                force_solo_demo = true;
-                log::info!("HerRoad jouée en mode Player.");
-            }
-            Some("crowd") => {
-                app.state.load_crowd_demo();
-                force_solo_demo = true;
-                log::info!("Crowd runner joué en mode Player.");
-            }
-            Some("riviere") | Some("cascade") | Some("water") => {
-                app.state.load_riviere_demo();
-                // Le serveur de production (`ws.loicberthod.ch`) a été
-                // redéployé le 14 septembre 2026 avec `bin/server.rs::
-                // Room::for_world` : un salon dont le code vaut `RIVIERE_LOBBY`
-                // charge désormais la vallée, pas le hameau MMORPG — même
-                // écran d'accueil « Jouer en ligne / seul » que le hameau,
-                // web compris (cf. docs/RIVIERE_CASCADE.md, section Multijoueur,
-                // vérifié bout-en-bout sur le vrai serveur avant ce déploiement).
-                log::info!(
-                    "Démo Rivière & cascade jouée en mode Player — écran d'accueil \
-                     multijoueur (salon partagé « {} »), comme le hameau MMORPG.",
-                    crate::net::protocol::RIVIERE_LOBBY
-                );
-            }
-            Some(other) => {
-                log::warn!("Démo inconnue « {other} » — scène embarquée à la place.");
-            }
-            None => {}
         }
         // Jeu solo (mode plateformer 2D, `Scene::platformer`, ou démo qui l'exige) :
         // pas de serveur, pas d'écran d'accueil « en ligne / seul » — la partie

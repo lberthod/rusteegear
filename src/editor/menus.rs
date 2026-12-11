@@ -85,205 +85,26 @@ pub(super) fn menu_fichier(
         // actions fichier ; la scène MMORPG (scène centrale du projet, chargée au
         // démarrage) est en tête pour pouvoir la recharger facilement.
         ui.menu_button("🎬  Démos", |ui| {
-            ui.menu_button("⭐  Commencer", |ui| {
-                if ui
-                    .button("⭐  Premier jeu")
-                    .on_hover_text(FIRST_GAME_HINT)
-                    .clicked()
-                {
-                    open_first_game(actions);
-                    ui.close();
-                }
-                if ui
-                    .button("🌐  Démo MMORPG (scène centrale, multijoueur PC ↔ mobile)")
-                    .on_hover_text(
-                        "La scène chargée au démarrage de l'éditeur : hameau, ménagerie de créatures, \
-                         joueur pilotable (joystick + saut), pensée pour voir un client desktop et un \
-                         APK se déplacer l'un par rapport à l'autre",
-                    )
-                    .clicked()
-                {
-                    actions.load_mmorpg = true;
-                    ui.close();
-                }
-            });
-            ui.menu_button("🎮  Jeux jouables", |ui| {
-                if ui
-                    .button("🧟  Zombies (local, sans réseau)")
-                    .on_hover_text(
-                        "Manches de monstres (Rôdeur/Coureur/Brute) qui poursuivent le joueur, style Call of Zombies",
-                    )
-                    .clicked()
-                {
-                    actions.load_ai_duel = true;
-                    ui.close();
-                }
-                if ui
-                    .button("🗡  Donjon (roguelike, 3 salles)")
-                    .on_hover_text(
-                        "3 salles à vider une à une (porte fermée jusqu'à la précédente vidée), arme de départ tirée au sort",
-                    )
-                    .clicked()
-                {
-                    actions.load_roguelike = true;
-                    ui.close();
-                }
-                if ui
-                    .button("🗼  Tour d'ascension (platforming)")
-                    .on_hover_text(
-                        "Style différent : grimpe la tour en spirale, aucune arme ni combat, éviter le vide",
-                    )
-                    .clicked()
-                {
-                    actions.load_tower = true;
-                    ui.close();
-                }
-                if ui
-                    .button("🏃  Course infinie (style Temple Run)")
-                    .on_hover_text(
-                        "Course automatique + changement de voie + saut : esquive les obstacles, ramasse les pièces",
-                    )
-                    .clicked()
-                {
-                    actions.load_temple_run = true;
-                    ui.close();
-                }
-                if ui
-                    .button("🥊  Duel (façon Tekken/Smash Bros)")
-                    .on_hover_text(
-                        "Arène flottante, un rival à plusieurs coups avant de tomber, ring out possible (le vide sous l'arène est mortel)",
-                    )
-                    .clicked()
-                {
-                    actions.load_brawl = true;
-                    ui.close();
-                }
-            });
-            ui.menu_button("🌐  Modes multijoueur", |ui| {
-                if ui
-                    .button("🧟  Vagues (RoundObjective::Vagues)")
-                    .on_hover_text(
-                        "Manches successives jusqu'à la dernière vidée — mode par défaut des salons multijoueur",
-                    )
-                    .clicked()
-                {
-                    actions.load_ai_duel = true;
-                    ui.close();
-                }
-                if ui
-                    .button("❤  Survie (RoundObjective::Survie)")
-                    .on_hover_text(
-                        "Vagues qui recommencent en boucle une fois la dernière vidée : survivre le plus longtemps possible plutôt que gagner à la dernière manche",
-                    )
-                    .clicked()
-                {
-                    actions.load_survie = true;
-                    ui.close();
-                }
-                if ui
-                    .button("👑  Boss (RoundObjective::Boss)")
-                    .on_hover_text(
-                        "Arène fermée, un adversaire unique à PV massifs et contact doublé (RoundObjective::Boss)",
-                    )
-                    .clicked()
-                {
-                    actions.load_boss = true;
-                    ui.close();
-                }
-                if ui
-                    .button("🎯  Rééducation (mobilité guidée, caméra ou joystick)")
-                    .on_hover_text(
-                        "Portage de Mouvéo : atteindre des cibles lumineuses avec le poignet, le genou, la cheville ou les hanches, \
-                         puis revenir en position neutre — 8 exercices, série, régularité, bilan. Suivi caméra (MediaPipe) sur la \
-                         page web reeduc.html ; ici, le point suivi se pilote au joystick ou aux flèches (mode démo)",
-                    )
-                    .clicked()
-                {
-                    actions.load_reeducation = true;
-                    ui.close();
-                }
-                if ui
-                    .button("🏞  Rivière & cascade (vitrine de rendu)")
-                    .on_hover_text(
-                        "Vallée boisée, rivière sinueuse et cascade : shader d'eau animé (vagues, \
-                         reflets, écume), terrain texturé, brume — se promener au joystick/WASD",
-                    )
-                    .clicked()
-                {
-                    actions.load_riviere = true;
-                    ui.close();
-                }
-                if ui
-                    .button("🛒  Escorte (RoundObjective::Escorte)")
-                    .on_hover_text(
-                        "Convoi lent à mener d'un bout à l'autre d'un couloir, ciblé en priorité par les créatures (RoundObjective::Escorte)",
-                    )
-                    .clicked()
-                {
-                    actions.load_escorte = true;
-                    ui.close();
-                }
-            });
-            ui.menu_button("🧰  Exemples techniques", |ui| {
-                if ui
-                    .button("🕹  Contrôleur (joystick + saut, sans script)")
-                    .on_hover_text(
-                        "Joueur pilotable au joystick, saut sur bouton, collisions avec le décor",
-                    )
-                    .clicked()
-                {
-                    actions.load_controller = true;
-                    ui.close();
-                }
-                if ui
-                    .button("🎮  Mobile (jouable)")
-                    .on_hover_text("Charge une scène : joystick + bouton Saut + personnage scripté")
-                    .clicked()
-                {
-                    actions.load_demo = true;
-                    ui.close();
-                }
-                if ui
-                    .button("🎯  Gameplay/API (complète)")
-                    .on_hover_text("Joystick + gyroscope + saut + zone de danger + barre de vie + tap")
-                    .clicked()
-                {
-                    actions.load_gameplay = true;
-                    ui.close();
-                }
-                if ui
-                    .button("🧩  Composants (Controller/Audio/Combat)")
-                    .on_hover_text(
-                        "Référence minimale : un objet par composant optionnel, pas un niveau de jeu",
-                    )
-                    .clicked()
-                {
-                    actions.load_components_demo = true;
-                    ui.close();
-                }
-                if ui
-                    .button("🎵  Carillon à billes (tube())")
-                    .on_hover_text(
-                        "Des billes dévalent des tubes accordés et jouent le thème de Zelda : \
-                         instrument Lua tube(note, force) déclenché par obj.hit",
-                    )
-                    .clicked()
-                {
-                    actions.load_carillon = true;
-                    ui.close();
-                }
-                if ui
-                    .button("⚔  Crowd runner (portes, horde, boss)")
-                    .on_hover_text(
-                        "L'armée avance seule : les flèches choisissent les portes +/×/−, puis elle tire \
-                         sur une horde de 300 et affronte un boss",
-                    )
-                    .clicked()
-                {
-                    actions.load_crowd = true;
-                    ui.close();
-                }
-            });
+            use crate::app::demo_registry::{DemoSection, menu_entries};
+            for section in DemoSection::ALL {
+                ui.menu_button(section.title(), |ui| {
+                    if section == DemoSection::Start
+                        && ui
+                            .button("⭐  Premier jeu")
+                            .on_hover_text(FIRST_GAME_HINT)
+                            .clicked()
+                    {
+                        open_first_game(actions);
+                        ui.close();
+                    }
+                    for (demo, entry) in menu_entries(section) {
+                        if ui.button(entry.label).on_hover_text(entry.hint).clicked() {
+                            actions.load_demo = Some(demo);
+                            ui.close();
+                        }
+                    }
+                });
+            }
         });
         ui.separator();
         if ui
@@ -307,7 +128,10 @@ pub(super) fn menu_fichier(
             actions.save = true;
             ui.close();
         }
-        if ui.add(item("💾  Enregistrer sous…", MenuItem::SaveAs)).clicked() {
+        if ui
+            .add(item("💾  Enregistrer sous…", MenuItem::SaveAs))
+            .clicked()
+        {
             dialog_save_as(dialogs, suggested_save_name);
             ui.close();
         }
@@ -317,7 +141,9 @@ pub(super) fn menu_fichier(
         }
         if ui
             .button("📂  Ouvrir un projet…")
-            .on_hover_text("Choisir directement le dossier d'un projet, sans passer par son manifeste")
+            .on_hover_text(
+                "Choisir directement le dossier d'un projet, sans passer par son manifeste",
+            )
             .clicked()
         {
             dialogs.open(DialogRequest::PickFolder, DialogTarget::OpenProjectFolder);
@@ -327,7 +153,11 @@ pub(super) fn menu_fichier(
             ui.menu_button("🕘  Projets récents", |ui| {
                 for (recent, exists) in &recents {
                     if *exists {
-                        if ui.button(&recent.name).on_hover_text(&recent.path).clicked() {
+                        if ui
+                            .button(&recent.name)
+                            .on_hover_text(&recent.path)
+                            .clicked()
+                        {
                             actions.open_project_path = Some(recent.path.clone());
                             ui.close();
                         }

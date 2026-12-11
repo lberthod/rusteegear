@@ -513,32 +513,6 @@ pub struct NewProjectRequest {
     pub template: crate::project::ProjectTemplate,
 }
 
-/// Démo embarquée à charger (menu Fichier › Démos) — cf. `SceneSwitch::Demo`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DemoKind {
-    Mobile,
-    Gameplay,
-    Controller,
-    Tower,
-    TempleRun,
-    Components,
-    /// Carillon à billes — instrument Lua `tube()` sur débuts de contact.
-    Carillon,
-    /// Crowd runner — portes +/×/−, horde et boss (à la Top Lords).
-    Crowd,
-    AiDuel,
-    Mmorpg,
-    Roguelike,
-    Brawl,
-    Boss,
-    Escorte,
-    Survie,
-    /// Rééducation — mobilité guidée (portage de Mouvéo).
-    Reeducation,
-    /// Rivière & cascade — vitrine de rendu (eau animée, forêt, brume).
-    Riviere,
-}
-
 /// Changement de scène demandé par l'UI (roadmap post-audit UX 2026-09-04,
 /// 1.5). Toutes ces actions remplacent la scène courante : elles passent par
 /// un point unique (`gfx::renderer::frame::perform_scene_switch`) qui, si la
@@ -556,7 +530,8 @@ pub enum SceneSwitch {
     /// Scène à l'emplacement par défaut (mobile/web, sans sélecteur).
     LoadDefault,
     NewScene,
-    Demo(DemoKind),
+    /// Démo embarquée (menu Fichier › Démos, cf. `app::demo_registry`).
+    Demo(&'static crate::app::demo_registry::DemoSpec),
 }
 
 impl SceneSwitch {
@@ -592,31 +567,7 @@ impl UiActions {
         if std::mem::take(&mut self.new_scene) {
             return Some(SceneSwitch::NewScene);
         }
-        let demos = [
-            (&mut self.load_demo, DemoKind::Mobile),
-            (&mut self.load_gameplay, DemoKind::Gameplay),
-            (&mut self.load_controller, DemoKind::Controller),
-            (&mut self.load_tower, DemoKind::Tower),
-            (&mut self.load_temple_run, DemoKind::TempleRun),
-            (&mut self.load_components_demo, DemoKind::Components),
-            (&mut self.load_carillon, DemoKind::Carillon),
-            (&mut self.load_crowd, DemoKind::Crowd),
-            (&mut self.load_ai_duel, DemoKind::AiDuel),
-            (&mut self.load_mmorpg, DemoKind::Mmorpg),
-            (&mut self.load_roguelike, DemoKind::Roguelike),
-            (&mut self.load_brawl, DemoKind::Brawl),
-            (&mut self.load_boss, DemoKind::Boss),
-            (&mut self.load_escorte, DemoKind::Escorte),
-            (&mut self.load_survie, DemoKind::Survie),
-            (&mut self.load_reeducation, DemoKind::Reeducation),
-            (&mut self.load_riviere, DemoKind::Riviere),
-        ];
-        for (flag, kind) in demos {
-            if std::mem::take(flag) {
-                return Some(SceneSwitch::Demo(kind));
-            }
-        }
-        None
+        self.load_demo.take().map(SceneSwitch::Demo)
     }
 }
 
@@ -688,42 +639,8 @@ pub struct UiActions {
     pub console_command: Option<String>,
     /// « Nouveau projet » : vide la scène.
     pub new_scene: bool,
-    /// « Démo mobile » : charge une scène jouable (joystick + saut).
-    pub load_demo: bool,
-    /// « Démo gameplay » : scène complète (gyro/zone/vie/tap).
-    pub load_gameplay: bool,
-    /// « Démo contrôleur » : joueur pilotable au joystick + saut, sans script.
-    pub load_controller: bool,
-    /// « Démo Tour d'ascension » : platforming vertical, sans combat.
-    pub load_tower: bool,
-    /// « Démo Course infinie » (style Temple Run) : course auto + voies + obstacles.
-    pub load_temple_run: bool,
-    /// « Scène exemple » (composants optionnels) : référence minimale, pas un niveau.
-    pub load_components_demo: bool,
-    /// « Carillon à billes » : billes qui font sonner des tubes accordés (`tube()`).
-    pub load_carillon: bool,
-    /// « Crowd runner » : armée qui grossit aux portes, horde puis boss.
-    pub load_crowd: bool,
-    /// « Démo Vagues de zombies » : jeu local vs ordinateur, manches de monstres.
-    pub load_ai_duel: bool,
-    /// « Démo MMORPG » : arène minimale dédiée au test multijoueur PC ↔ mobile.
-    pub load_mmorpg: bool,
-    /// « Démo Donjon (roguelike) » : 3 salles à vider une à une, arme de départ aléatoire.
-    pub load_roguelike: bool,
-    /// « Démo Duel (Tekken/Smash) » : arène flottante, rival à plusieurs PV, ring out.
-    pub load_brawl: bool,
-    /// « Démo Boss » (mode `RoundObjective::Boss`) : arène fermée, adversaire unique à PV massifs.
-    pub load_boss: bool,
-    /// « Démo Escorte » (mode `RoundObjective::Escorte`) : convoi à mener à destination.
-    pub load_escorte: bool,
-    /// « Démo Survie » (mode `RoundObjective::Survie`) : vagues qui recommencent en
-    /// boucle une fois la dernière vidée, survivre le plus longtemps possible.
-    pub load_survie: bool,
-    /// « Démo Rééducation » : cibles à atteindre avec le corps (caméra sur le
-    /// web, joystick/flèches ailleurs), portage de Mouvéo.
-    pub load_reeducation: bool,
-    /// « Rivière & cascade » : vitrine de rendu (shader d'eau, forêt dense, brume).
-    pub load_riviere: bool,
+    /// Démo choisie dans le menu Fichier › Démos (cf. `app::demo_registry`).
+    pub load_demo: Option<&'static crate::app::demo_registry::DemoSpec>,
     /// Bouton « Rejouer » de fin de partie (relance la partie en cours).
     pub restart: bool,
     /// Inventaire d'armes (cf. `weapon_inventory_panel`) : arme choisie par le
