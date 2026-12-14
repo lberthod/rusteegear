@@ -41,6 +41,49 @@ fn d_shutter() -> f32 {
 /// Plus grand côté (px) de la texture de rendu : limite usuelle des GPU (Metal, Vulkan).
 pub const MAX_RENDER_DIM: u32 = 16384;
 
+/// Verbes du pont `pilot` qu'un épisode peut lancer via `requests` (liste blanche).
+///
+/// Un épisode est un fichier JSON qu'on s'échange : il ne doit pas pouvoir écrire sur le
+/// disque ni ouvrir de connexion. Sont donc **exclus** `scene_cmd` (`save` écrit un fichier
+/// au chemin donné, `load`/`new` remplacent la scène — utiliser le champ `scene`/`demo` du
+/// plan), `net` (connexion réseau), `screenshot` (écrit un PNG) et `auth`. Le Lua des
+/// requêtes `lua` reste, lui, sandboxé (pas d'`os.execute`, d'`io`, de `require`).
+pub const ALLOWED_REQUESTS: &[&str] = &[
+    "console",
+    "lua",
+    "logs",
+    "scene",
+    "state",
+    "input",
+    "player",
+    "camera",
+    "object",
+    "options",
+    "add",
+    "import",
+    "get",
+    "set",
+    "delete",
+    "duplicate",
+    "damage",
+];
+
+/// Vérifie qu'une requête d'épisode est un objet dont le `cmd` est autorisé.
+pub fn check_request(req: &serde_json::Value) -> Result<(), String> {
+    let cmd = req
+        .get("cmd")
+        .and_then(|c| c.as_str())
+        .ok_or("requête invalide : champ `cmd` manquant (chaîne attendue)")?;
+    if ALLOWED_REQUESTS.contains(&cmd) {
+        Ok(())
+    } else {
+        Err(format!(
+            "commande `{cmd}` interdite dans un épisode (accès disque/réseau) — autorisées : {}",
+            ALLOWED_REQUESTS.join(", ")
+        ))
+    }
+}
+
 /// Un épisode : réglages vidéo globaux + liste de plans mis bout à bout.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -532,6 +575,9 @@ impl Episode {
             if s.scene.is_some() && s.demo.is_some() {
                 return Err(format!("plan {} : `scene` et `demo` sont exclusifs", i + 1));
             }
+            for (k, req) in s.requests.iter().enumerate() {
+                check_request(req).map_err(|e| format!("plan {} : requests[{k}] : {e}", i + 1))?;
+            }
             for sound in &s.sounds {
                 if sound.sfx.is_none() == sound.tube.is_none() {
                     return Err(format!(
@@ -652,5 +698,40 @@ mod tests {
         ))
         .unwrap();
         Episode::from_json(&text).unwrap();
+    }
+
+    #[test]
+    fn requests_are_limited_to_a_whitelist_of_safe_verbs() {
+        let ep = |req: &str| {
+            Episode::from_json(&format!(
+                r#"{{"shots":[{{"duration":1,"requests":[{req}]}}]}}"#
+            ))
+        };
+        // Verbes légitimes (le pilote en utilise : lua, object, camera…).
+        for ok in [
+            r#"{"cmd":"lua","src":"return 1"}"#,
+            r#"{"cmd":"object","op":"set","name":"a","color":[1,0,0]}"#,
+            r#"{"cmd":"console","arg":"timescale 1"}"#,
+            r#"{"cmd":"camera","yaw":10}"#,
+        ] {
+            assert!(ep(ok).is_ok(), "devrait passer : {ok}");
+        }
+        // Écriture disque, remplacement de scène, réseau, capture, auth : refusés au chargement.
+        for bad in [
+            r#"{"cmd":"scene_cmd","op":"save","path":"/tmp/x.json"}"#,
+            r#"{"cmd":"scene_cmd","op":"load","path":"autre.json"}"#,
+            r#"{"cmd":"net","op":"connect","url":"ws://x"}"#,
+            r#"{"cmd":"screenshot","path":"/tmp/x.png"}"#,
+            r#"{"cmd":"auth","token":"x"}"#,
+            r#"{"cmd":"inconnu"}"#,
+        ] {
+            let e = ep(bad).unwrap_err();
+            assert!(
+                e.contains("interdite") && e.contains("requests[0]") && e.contains("plan 1"),
+                "{bad} → {e}"
+            );
+        }
+        assert!(ep(r#"{"src":"x"}"#).unwrap_err().contains("`cmd`"));
+        assert!(ep(r#"3"#).unwrap_err().contains("`cmd`"));
     }
 }

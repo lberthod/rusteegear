@@ -20,7 +20,7 @@ Méthode : chaque point ci-dessous a été **vérifié par l'expérience** (comm
 
 ## Constats
 
-### M1 — Un épisode n'est pas inerte : `requests` peut écrire des fichiers (moyen)
+### M1 — Un épisode n'est pas inerte : `requests` peut écrire des fichiers (moyen) — ✅ corrigé le 14/12 (liste blanche `ALLOWED_REQUESTS`, vérifiée au chargement et à l'exécution ; `scene_cmd`/`net`/`screenshot`/`auth` refusés ; sonde d'attaque rejouée : plus aucun fichier écrit)
 `requests` relaie des commandes brutes du pont `pilot`. Le Lua est sandboxé, mais `scene_cmd`
 `op: save` **écrit un fichier à un chemin choisi par l'épisode** (testé : 4962 octets écrits hors du
 dossier du projet). Même famille : chargement de scène arbitraire. Un épisode JSON téléchargé /
@@ -87,7 +87,5 @@ touchés, tests toujours verts).
 
 ## Plan proposé (par ordre)
 1. Commiter l'état actuel (déjà vert : fmt, clippy, tests).
-2. M2 (dimensions + erreur ffmpeg lisible) — 1 h.
-3. M3 (`deny_unknown_fields`) — 1 h, avec test sur l'épisode pilote.
-4. M1 (liste blanche `requests`) — 1–2 h.
-5. L1 (tests + `max_orbit`) puis L2 (golden film).
+2. ~~M2~~, ~~M3~~, ~~M1~~ — faits le 14/12.
+3. L1 (tests + `max_orbit`) puis L2 (golden film).

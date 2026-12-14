@@ -445,6 +445,9 @@ impl Director {
         }
 
         for (k, req) in shot.requests.iter().enumerate() {
+            // Déjà vérifié par `Episode::validate` ; redoublé ici car un `Episode` peut aussi
+            // être construit sans passer par le chargement JSON.
+            model::check_request(req).map_err(|e| format!("{what}, requests[{k}] : {e}"))?;
             crate::pilot::run_request(req, app, None)
                 .map_err(|e| format!("{what}, requests[{k}] : {e}"))?;
         }

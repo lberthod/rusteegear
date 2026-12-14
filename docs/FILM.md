@@ -72,7 +72,7 @@ La vidéo est encodée en H.264 `-crf 15 -tune animation` (22 Mo pour 24 s).
 | `sounds` | `{at, sfx:"jump"}` ou `{at, tube:"E4", force}` |
 | `fade_in`, `fade_out` | Fondus depuis/vers le noir (s) |
 | `sky`, `light` | Retouches du ciel (`horizon`, `zenith`, `fog_color`, `fog_density`, `bloom`, `sun_glow`) et de la lumière (`dir`, `color`, `ambient`) |
-| `requests` | Requêtes brutes du pont `pilot` (`{"cmd":"lua",…}`) exécutées au début du plan |
+| `requests` | Requêtes du pont `pilot` (`{"cmd":"lua",…}`) exécutées au début du plan. **Liste blanche** : `console`, `lua`, `logs`, `scene`, `state`, `input`, `player`, `camera`, `object`, `options`, `add`, `import`, `get`, `set`, `delete`, `duplicate`, `damage`. `scene_cmd` (écriture/remplacement de scène), `net`, `screenshot` et `auth` sont **refusés au chargement** (un épisode ne doit ni écrire sur le disque ni ouvrir de connexion) ; pour changer de décor, utiliser `scene`/`demo` du plan. Le Lua est sandboxé. |
 
 **Anti-obstruction** (`camera.avoid`, vrai par défaut) : à chaque image, un rayon est lancé de la
 cible vers la caméra contre les boîtes englobantes des décors fixes (hors acteurs, sol, petits ou plats
