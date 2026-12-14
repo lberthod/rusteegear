@@ -92,11 +92,25 @@ touchés, tests toujours verts).
 - `deny_unknown_fields` sur les 13 structures de `model.rs` : « unknown field `form`, expected one of `from`, `to`… ».
 - 3 tests ajoutés (clés inconnues, dimensions, épisode pilote toujours valide) : 24 tests film.
 
-### I1 — Non vérifié (hors portée de cet audit)
-- Windows / Linux : police système (repli sur celle d'egui), chemin de `ffmpeg`, `.frames` sur
-  systèmes de fichiers sensibles à la casse. Seul macOS testé.
-- `cargo audit` sur la nouvelle dépendance `ab_glyph` : non lancé.
-- Le job CI qui compile la cible mobile avec `cfg` desktop pour `film` : non exécuté localement.
+### I1 — Vérifications restantes (partiellement faites le 14/12)
+- **`cargo audit` / `ab_glyph` : ✅ rien à signaler.** `ab_glyph 0.2.32` et `owned_ttf_parser 0.25.1` étaient
+  **déjà dans `Cargo.lock` avant le mode film** (dépendances transitives d'egui/epaint) : seule une entrée
+  « dépendance directe » a été ajoutée. Aucun avis RustSec sur `ab_glyph` ; `owned_ttf_parser 0.25.1` est
+  signalé *yanked* (avertissement, pré-existant, hors de notre contrôle).
+- **✅ Corrigé le 14/12 — `cargo update` compatible semver (8 entrées de `Cargo.lock`, `Cargo.toml` inchangé) :** `serde_json` 1.0.157, `url` 2.5.9, `rustls-webpki` 0.103.17, `webpki-roots` 1.0.12, `zstd` 0.13.6, `zstd-safe` 7.4.2, `zstd-sys` 2.2.0, `form_urlencoded` 1.2.3. `cargo audit` : **0 vulnérabilité, code de sortie 0** (il reste 17 avertissements tolérés : `heapless`, `rustix`, `tokio` *unsound*, 6 crates *yanked*). Vérifié : 1191 tests, clippy `-D warnings`, builds iOS/Android/wasm32, `net_tests`, rendu du pilote identique au pixel.
+- **Constat initial (avant correction) : `cargo audit` était rouge pour d'autres raisons (pré-existantes, sans lien avec le film) :**
+  10 vulnérabilités — `rustls-webpki 0.103.15` (0382), `serde_json 1.0.151` (0650, 0649, 0659), `url 2.5.8`
+  (0592), `webpki-roots 1.0.9` (0381), `zstd 0.13.3` (0391), `zstd-safe 7.2.4` (0403, 0398), `zstd-sys 2.0.16`
+  (0410) — toutes corrigées par une mise à jour **compatible semver** (ex. `cargo update -p zstd` →
+  0.13.6 / zstd-safe 7.4.2 / zstd-sys 2.2.0 ; serde_json ≥ 1.0.157 ; url ≥ 2.5.9 ; rustls-webpki ≥ 0.103.16 ;
+  webpki-roots ≥ 1.0.10). Le job CI `audit` est bloquant : il échoue tant que `Cargo.lock` n'est pas mis à jour.
+  Lien avec le film : `serde_json` parse les épisodes (RUSTSEC-2026-0650 : dépassement de pile sur entrée non
+  fiable) — à corriger en priorité.
+- **Build mobile : ✅** `cargo check --lib` passe pour `aarch64-apple-ios`, `aarch64-linux-android` (NDK 28.2) et
+  `wasm32-unknown-unknown` ; aucun avertissement ne vient des crochets du film (le module et la dépendance
+  `ab_glyph` sont bien exclus de ces cibles par `cfg`).
+- **Windows / Linux : non vérifié** (police système avec repli sur celle d'egui, chemin de `ffmpeg`).
+  Le job CI Linux compile le binaire `film` mais ne l'exécute pas.
 
 ## État du dépôt
 7 fichiers modifiés, **non commités** (qualité + caméra + épisode + doc). Rien n'est poussé.
@@ -104,4 +118,4 @@ touchés, tests toujours verts).
 ## Plan proposé (par ordre)
 1. Commiter l'état actuel (déjà vert : fmt, clippy, tests).
 2. ~~M2~~, ~~M3~~, ~~M1~~ — faits le 14/12.
-3. ~~L1~~, ~~L2~~ faits le 14/12. Rien d'ouvert hormis I1 (Windows/Linux, `cargo audit`).
+3. ~~L1~~, ~~L2~~ faits le 14/12. Reste : vérification Windows/Linux (voir I1).
