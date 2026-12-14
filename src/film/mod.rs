@@ -97,11 +97,8 @@ struct ShotRt {
     look_at: Vec<usize>,
     /// AABB monde des décors fixes susceptibles de boucher la vue (anti-obstruction).
     occluders: Vec<(Vec3, Vec3)>,
-    /// Distance caméra–cible actuellement autorisée (relâchée lentement après un obstacle,
-    /// pour que la caméra ne « claque » pas vers l'arrière dès qu'il disparaît).
-    occ_limit: std::cell::Cell<f32>,
-    /// Décalage de lacet (degrés) appliqué à la caméra pour contourner un obstacle.
-    occ_yaw: std::cell::Cell<f32>,
+    /// État de l'anti-obstruction (lacet de contournement, distance autorisée, dernier instant).
+    avoid: std::cell::Cell<AvoidState>,
 }
 
 fn euler_quat(deg: [f32; 3]) -> Quat {
@@ -293,6 +290,138 @@ fn occlusion_limit(boxes: &[(Vec3, Vec3)], target: Vec3, dir: Vec3, max_dist: f3
         }
     }
     best.map(|d| (d - 0.35).max(0.0))
+}
+
+/// Demi-largeur (m) du « couloir » de vision : on teste le rayon central et deux rayons
+/// parallèles décalés de chaque côté de la cible, pour ne pas laisser un décor cacher la moitié
+/// d'un personnage parce que le seul rayon central passe à côté.
+const VIEW_HALF_WIDTH: f32 = 0.45;
+
+/// Comme `occlusion_limit`, mais sur un couloir de 3 rayons (le plus court l'emporte).
+fn view_room(boxes: &[(Vec3, Vec3)], target: Vec3, dir: Vec3, max_dist: f32) -> Option<f32> {
+    let side = dir.cross(Vec3::Y);
+    let side = if side.length_squared() > 1e-6 {
+        side.normalize() * VIEW_HALF_WIDTH
+    } else {
+        Vec3::X * VIEW_HALF_WIDTH
+    };
+    // Un décor qui contient la cible (acteur dans un pavillon) ne la cache pas.
+    let boxes: Vec<(Vec3, Vec3)> = boxes
+        .iter()
+        .copied()
+        .filter(|&(mn, mx)| !(target.cmpge(mn).all() && target.cmple(mx).all()))
+        .collect();
+    [Vec3::ZERO, side, -side]
+        .into_iter()
+        .filter_map(|o| occlusion_limit(&boxes, target + o, dir, max_dist))
+        .reduce(f32::min)
+}
+
+/// Pas (degrés) de la recherche d'un lacet dégagé.
+const AVOID_YAW_STEP: f32 = 12.0;
+/// Vitesse maximale (°/s) à laquelle la caméra glisse d'un lacet de contournement à un autre.
+const AVOID_ORBIT_SPEED: f32 = 45.0;
+/// Vitesse (en fraction de la distance par seconde) à laquelle la caméra se réécarte après
+/// s'être rapprochée d'un obstacle : pas de « claquement » vers l'arrière.
+const AVOID_RELAX_PER_S: f32 = 1.5;
+
+/// Mémoire de l'anti-obstruction d'un plan (la caméra a une inertie, pas de saccade).
+#[derive(Debug, Clone, Copy)]
+struct AvoidState {
+    /// Décalage de lacet (degrés) actuellement appliqué.
+    yaw_off: f32,
+    /// Distance caméra–cible actuellement autorisée.
+    dist_limit: f32,
+    /// Plus grand instant déjà traité : le glissement est proportionnel au temps écoulé, donc
+    /// indépendant du nombre de sous-images de flou de mouvement.
+    last_t: f32,
+}
+
+impl AvoidState {
+    const fn new() -> Self {
+        Self {
+            yaw_off: 0.0,
+            dist_limit: f32::INFINITY,
+            last_t: f32::NEG_INFINITY,
+        }
+    }
+}
+
+/// Réglages d'anti-obstruction d'un plan (`CamMove::min_distance` / `max_orbit`).
+#[derive(Debug, Clone, Copy)]
+struct AvoidParams {
+    min_distance: f32,
+    max_orbit: f32,
+}
+
+/// Contourne les décors qui bouchent la vue : renvoie `(lacet, distance)` corrigés.
+///
+/// 1. On cherche le plus petit décalage de lacet (0, ±12°, ±24°… jusqu'à `max_orbit`) dont la
+///    ligne de vue cible→caméra est libre. La caméra y glisse à `AVOID_ORBIT_SPEED` ; si sa
+///    position actuelle est elle-même bouchée, elle saute directement à la bonne.
+/// 2. Si aucune direction n'est libre dans la limite `max_orbit`, la caméra revient au lacet
+///    demandé et se rapproche de la cible (jamais en deçà de `min_distance`), puis se réécarte
+///    doucement quand la voie se libère.
+#[allow(clippy::too_many_arguments)]
+fn avoid_obstacles(
+    boxes: &[(Vec3, Vec3)],
+    target: Vec3,
+    yaw_deg: f32,
+    pitch_deg: f32,
+    distance: f32,
+    p: &AvoidParams,
+    st: &mut AvoidState,
+    t: f32,
+) -> (f32, f32) {
+    let dt = if st.last_t.is_finite() {
+        (t - st.last_t).max(0.0)
+    } else {
+        0.0
+    };
+    st.last_t = st.last_t.max(t);
+
+    let pitch = pitch_deg.to_radians().clamp(-1.54, 1.54);
+    let dir_at = |off: f32| {
+        let yaw = (yaw_deg + off).to_radians();
+        // Même formule que `OrbitCamera::eye`.
+        Vec3::new(
+            pitch.cos() * yaw.sin(),
+            pitch.sin(),
+            pitch.cos() * yaw.cos(),
+        )
+    };
+    let room = |off: f32| view_room(boxes, target, dir_at(off), distance).unwrap_or(f32::INFINITY);
+    let clear = |off: f32| room(off) >= distance;
+
+    let steps = (p.max_orbit.clamp(0.0, 180.0) / AVOID_YAW_STEP).floor() as i32;
+    let desired = (0..=steps)
+        .flat_map(|k| {
+            let o = k as f32 * AVOID_YAW_STEP;
+            [o, -o]
+        })
+        .find(|&o| clear(o));
+    let cur = st.yaw_off;
+    st.yaw_off = match desired {
+        Some(d) if clear(cur) => {
+            let step = AVOID_ORBIT_SPEED * dt;
+            let stepped = cur + (d - cur).clamp(-step, step);
+            if clear(stepped) { stepped } else { cur }
+        }
+        Some(d) => d,
+        None => 0.0,
+    };
+
+    let want = if desired.is_some() {
+        distance
+    } else {
+        room(0.0).clamp(p.min_distance.min(distance), distance)
+    };
+    st.dist_limit = if want < st.dist_limit {
+        want
+    } else {
+        (st.dist_limit + distance * AVOID_RELAX_PER_S * dt).min(want)
+    };
+    (yaw_deg + st.yaw_off, distance.min(st.dist_limit))
 }
 
 /// Joue un épisode : charge les décors, pose caméra et acteurs, rend chaque image.
@@ -539,8 +668,7 @@ impl Director {
             tracks,
             look_at,
             occluders,
-            occ_limit: std::cell::Cell::new(f32::INFINITY),
-            occ_yaw: std::cell::Cell::new(0.0),
+            avoid: std::cell::Cell::new(AvoidState::new()),
         })
     }
 
@@ -590,67 +718,30 @@ impl Director {
         if let Some(c) = cm
             && c.avoid
         {
-            let pitch = cam.pitch.to_radians().clamp(-1.54, 1.54);
-            let dir_at = |yaw_deg: f32| {
-                let yaw = yaw_deg.to_radians();
-                // Même formule que `OrbitCamera::eye`.
-                Vec3::new(
-                    pitch.cos() * yaw.sin(),
-                    pitch.sin(),
-                    pitch.cos() * yaw.cos(),
-                )
+            let params = AvoidParams {
+                min_distance: c.min_distance,
+                max_orbit: c.max_orbit,
             };
-            // Espace libre (m) dans la direction du lacet `cam.yaw + off`.
-            let (base_yaw, base_target, base_dist) = (cam.yaw, cam.target, cam.distance);
-            let room = |off: f32| {
-                occlusion_limit(
+            let mut st = rt.avoid.get();
+            if t_cam > t_obj {
+                // Sous-image de flou de mouvement : le contournement reste **figé** à la valeur
+                // décidée pour l'instant de l'image, pour ne brouiller que le vrai mouvement de
+                // caméra (pas un changement de côté qui donnerait une double exposition).
+                cam.yaw += st.yaw_off;
+                cam.distance = cam.distance.min(st.dist_limit);
+            } else {
+                (cam.yaw, cam.distance) = avoid_obstacles(
                     &rt.occluders,
-                    base_target,
-                    dir_at(base_yaw + off),
-                    base_dist,
-                )
-                .unwrap_or(f32::INFINITY)
-            };
-            let clear = |off: f32| room(off) >= base_dist;
-            // 1. On cherche d'abord à **contourner** : le plus petit décalage de lacet dont
-            //    la ligne de vue est libre (0, ±12°, ±24°… jusqu'à ±180°).
-            let desired = (0..=15)
-                .flat_map(|k| {
-                    let o = k as f32 * 12.0;
-                    [o, -o]
-                })
-                .find(|&o| clear(o));
-            let cur = rt.occ_yaw.get();
-            let new_off = match desired {
-                Some(d) => {
-                    // Si la position actuelle reste dégagée, on glisse doucement vers la
-                    // meilleure (4° par appel) ; sinon on est forcé de sauter.
-                    if clear(cur) {
-                        let stepped = cur + (d - cur).clamp(-4.0, 4.0);
-                        if clear(stepped) { stepped } else { cur }
-                    } else {
-                        d
-                    }
-                }
-                None => 0.0,
-            };
-            rt.occ_yaw.set(new_off);
-            cam.yaw += new_off;
-            // 2. Aucune direction libre : on se rapproche de la cible (sans claquer vers
-            //    l'arrière ensuite : relâchement de 3 % de la distance par appel).
-            let want = if desired.is_some() {
-                cam.distance
-            } else {
-                room(0.0).clamp(c.min_distance.min(cam.distance), cam.distance)
-            };
-            let cur = rt.occ_limit.get();
-            let new = if want < cur {
-                want
-            } else {
-                (cur + cam.distance * 0.03).min(want)
-            };
-            rt.occ_limit.set(new);
-            cam.distance = cam.distance.min(new);
+                    cam.target,
+                    cam.yaw,
+                    cam.pitch,
+                    cam.distance,
+                    &params,
+                    &mut st,
+                    t,
+                );
+                rt.avoid.set(st);
+            }
         }
         app.camera.target = cam.target;
         app.camera.yaw = cam.yaw.to_radians();
@@ -1039,6 +1130,133 @@ mod tests {
         // Une boîte qui contient la cible est ignorée (acteur dans un pavillon).
         let around = (Vec3::splat(-2.0), Vec3::splat(2.0));
         assert!(occlusion_limit(&[around], Vec3::ZERO, Vec3::X, 10.0).is_none());
+    }
+
+    /// Décor de test : un mur large (x ∈ [-1,5 ; 1,5], z ∈ [2 ; 3]) derrière la cible, que la
+    /// caméra (lacet 0, ici à +Z) doit éviter. Il faut ≈ 37° de lacet pour passer à côté.
+    fn wall() -> [(Vec3, Vec3); 1] {
+        [(Vec3::new(-1.5, 0.0, 2.0), Vec3::new(1.5, 4.0, 3.0))]
+    }
+    const TARGET: Vec3 = Vec3::new(0.0, 1.0, 0.0);
+    const PARAMS: AvoidParams = AvoidParams {
+        min_distance: 2.5,
+        max_orbit: 75.0,
+    };
+
+    fn view_is_clear(boxes: &[(Vec3, Vec3)], yaw: f32, pitch: f32, dist: f32) -> bool {
+        let (y, p) = (yaw.to_radians(), pitch.to_radians());
+        let dir = Vec3::new(p.cos() * y.sin(), p.sin(), p.cos() * y.cos());
+        view_room(boxes, TARGET, dir, dist).is_none()
+    }
+
+    #[test]
+    fn a_free_view_is_left_untouched() {
+        let mut st = AvoidState::new();
+        let (yaw, dist) = avoid_obstacles(&[], TARGET, 30.0, 10.0, 6.0, &PARAMS, &mut st, 0.0);
+        assert_eq!((yaw, dist), (30.0, 6.0));
+        assert_eq!(st.yaw_off, 0.0);
+    }
+
+    #[test]
+    fn a_blocked_camera_orbits_to_the_nearest_clear_side() {
+        let boxes = wall();
+        assert!(!view_is_clear(&boxes, 0.0, 0.0, 6.0));
+        let mut st = AvoidState::new();
+        let (yaw, dist) = avoid_obstacles(&boxes, TARGET, 0.0, 0.0, 6.0, &PARAMS, &mut st, 0.0);
+        assert!(
+            yaw.abs() > 0.0 && yaw.abs() <= 75.0,
+            "contournement borné : {yaw}"
+        );
+        assert!(
+            view_is_clear(&boxes, yaw, 0.0, 6.0),
+            "la nouvelle vue est dégagée"
+        );
+        assert_eq!(dist, 6.0, "on contourne, on ne se rapproche pas");
+        // C'est le plus petit lacet dégagé (pas de 12°) : celui d'avant est bouché.
+        assert!(!view_is_clear(&boxes, yaw - yaw.signum() * 12.0, 0.0, 6.0));
+    }
+
+    #[test]
+    fn max_orbit_caps_the_swing_then_the_camera_moves_closer() {
+        let boxes = wall();
+        for max_orbit in [0.0, 24.0] {
+            let p = AvoidParams {
+                max_orbit,
+                ..PARAMS
+            };
+            let mut st = AvoidState::new();
+            let (yaw, dist) = avoid_obstacles(&boxes, TARGET, 0.0, 0.0, 6.0, &p, &mut st, 0.0);
+            assert_eq!(yaw, 0.0, "max_orbit {max_orbit} : pas de tour de la cible");
+            // Mur à 2 m − marge 0,35 = 1,65 m, relevé à `min_distance`.
+            assert_eq!(dist, 2.5, "max_orbit {max_orbit} : repli sur min_distance");
+        }
+    }
+
+    #[test]
+    fn the_camera_slides_at_a_bounded_speed_when_the_view_clears_up() {
+        // Caméra déjà contournée de 48° ; le mur disparaît : retour au lacet voulu sans saut.
+        let mut st = AvoidState {
+            yaw_off: 48.0,
+            ..AvoidState::new()
+        };
+        let dt = 1.0 / 30.0;
+        let mut prev = 48.0;
+        let mut t = 0.0;
+        // Première image : dt = 0 (instant de référence), rien ne bouge.
+        let (yaw, _) = avoid_obstacles(&[], TARGET, 0.0, 0.0, 6.0, &PARAMS, &mut st, t);
+        assert_eq!(yaw, 48.0);
+        for _ in 0..40 {
+            t += dt;
+            let (yaw, _) = avoid_obstacles(&[], TARGET, 0.0, 0.0, 6.0, &PARAMS, &mut st, t);
+            assert!(prev - yaw <= 45.0 * dt + 1e-3, "saut : {prev} → {yaw}");
+            assert!(yaw <= prev, "retour monotone");
+            prev = yaw;
+        }
+        assert_eq!(prev, 0.0, "revenu au lacet demandé en moins d'une seconde");
+    }
+
+    #[test]
+    fn motion_blur_sub_frames_do_not_speed_up_the_slide() {
+        // Trois appels à des instants très proches (sous-images d'une même image) ne font
+        // pas glisser trois fois plus vite qu'un seul appel.
+        let run = |offsets: &[f32]| {
+            let mut st = AvoidState {
+                yaw_off: 48.0,
+                ..AvoidState::new()
+            };
+            avoid_obstacles(&[], TARGET, 0.0, 0.0, 6.0, &PARAMS, &mut st, 0.0);
+            let mut out = 0.0;
+            for k in 1..=10 {
+                for o in offsets {
+                    let t = k as f32 / 30.0 + o;
+                    out = avoid_obstacles(&[], TARGET, 0.0, 0.0, 6.0, &PARAMS, &mut st, t).0;
+                }
+            }
+            out
+        };
+        let single = run(&[0.0]);
+        let sub = run(&[-0.004, 0.0, 0.004]);
+        assert!(
+            (single - sub).abs() < 2.0,
+            "1 appel : {single}, 3 sous-images : {sub}"
+        );
+    }
+
+    #[test]
+    fn the_distance_relaxes_gradually_after_an_obstacle() {
+        let boxes = wall();
+        let p = AvoidParams {
+            max_orbit: 0.0,
+            ..PARAMS
+        };
+        let mut st = AvoidState::new();
+        let (_, d0) = avoid_obstacles(&boxes, TARGET, 0.0, 0.0, 6.0, &p, &mut st, 0.0);
+        assert_eq!(d0, 2.5);
+        // Le mur disparaît : la distance remonte de 1,5 × 6 m/s, sans claquer à 6 m d'un coup.
+        let (_, d1) = avoid_obstacles(&[], TARGET, 0.0, 0.0, 6.0, &p, &mut st, 0.1);
+        assert!((d1 - (2.5 + 6.0 * 1.5 * 0.1)).abs() < 1e-4, "{d1}");
+        let (_, d2) = avoid_obstacles(&[], TARGET, 0.0, 0.0, 6.0, &p, &mut st, 2.0);
+        assert_eq!(d2, 6.0, "finit par retrouver la distance demandée");
     }
 
     #[test]

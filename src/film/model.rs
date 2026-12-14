@@ -25,6 +25,9 @@ fn d_true() -> bool {
 fn d_min_distance() -> f32 {
     2.5
 }
+fn d_max_orbit() -> f32 {
+    75.0
+}
 fn d_msaa() -> u32 {
     4
 }
@@ -329,6 +332,10 @@ pub struct CamMove {
     /// Distance minimale (m) que l'anti-obstruction peut imposer.
     #[serde(default = "d_min_distance")]
     pub min_distance: f32,
+    /// Plus grand écart de lacet (degrés, 0–180) dont l'anti-obstruction peut faire le tour de
+    /// la cible. Au-delà, la caméra se rapproche au lieu de changer de côté. 0 = jamais de tour.
+    #[serde(default = "d_max_orbit")]
+    pub max_orbit: f32,
 }
 
 /// Réglage instantané d'un objet, posé au début du plan.
@@ -575,6 +582,15 @@ impl Episode {
             if s.scene.is_some() && s.demo.is_some() {
                 return Err(format!("plan {} : `scene` et `demo` sont exclusifs", i + 1));
             }
+            if let Some(c) = &s.camera
+                && (!(0.0..=180.0).contains(&c.max_orbit)
+                    || !(0.0..=100.0).contains(&c.min_distance))
+            {
+                return Err(format!(
+                    "plan {} : `camera.max_orbit` doit être entre 0 et 180° et `camera.min_distance` entre 0 et 100 m",
+                    i + 1
+                ));
+            }
             for (k, req) in s.requests.iter().enumerate() {
                 check_request(req).map_err(|e| format!("plan {} : requests[{k}] : {e}", i + 1))?;
             }
@@ -733,5 +749,24 @@ mod tests {
         }
         assert!(ep(r#"{"src":"x"}"#).unwrap_err().contains("`cmd`"));
         assert!(ep(r#"3"#).unwrap_err().contains("`cmd`"));
+    }
+
+    #[test]
+    fn camera_avoidance_defaults_and_bounds() {
+        let ep = Episode::from_json(r#"{"shots":[{"duration":1,"camera":{"from":{"yaw":0}}}]}"#)
+            .unwrap();
+        let c = ep.shots[0].camera.as_ref().unwrap();
+        assert!(c.avoid && c.min_distance == 2.5 && c.max_orbit == 75.0);
+        for bad in [
+            r#""max_orbit":181"#,
+            r#""max_orbit":-1"#,
+            r#""min_distance":-2"#,
+        ] {
+            let j = format!(r#"{{"shots":[{{"duration":1,"camera":{{{bad}}}}}]}}"#);
+            assert!(
+                Episode::from_json(&j).unwrap_err().contains("max_orbit"),
+                "{bad}"
+            );
+        }
     }
 }

@@ -42,7 +42,7 @@ le plan se rend sans la caméra / sans les sous-titres, et l'auteur cherche pend
 *Correction* : `#[serde(deny_unknown_fields)]` sur les structures de `model.rs` (vérifier l'effet
 sur les champs `flatten`/défauts), ou à défaut un avertissement listant les clés inconnues.
 
-### L1 — Anti-obstruction : limites connues, partiellement non testées (faible)
+### L1 — Anti-obstruction : limites connues, partiellement non testées (faible) — ✅ corrigé le 14/12
 - Un seul rayon (axe optique) contre des boîtes englobantes : un pavillon ouvert compte comme plein,
   un obstacle qui n'entre dans le champ que sur le côté n'est pas vu, les objets fins sont ignorés
   (d'où le masquage manuel des tournesols/arche dans le JSON).
@@ -53,6 +53,14 @@ sur les champs `flatten`/défauts), ou à défaut un avertissement listant les c
   relâchement) n'en a pas.
 *Correction* : test unitaire du contournement (boîte devant la caméra → lacet ≠ 0, continuité entre
 deux appels), option `max_orbit` (degrés) pour borner le contournement.
+
+> **Correctif L1.** Logique extraite dans `avoid_obstacles` (fonction pure, 6 tests dont 2 vérifiés par
+> mutation), option `camera.max_orbit` (75° par défaut, validée 0–180), glissement proportionnel au temps
+> (45°/s) donc indépendant du nombre de sous-images, contournement figé pendant le flou de mouvement,
+> couloir de 3 rayons. Constaté en rejouant le pilote : l'ancienne version produisait une **double
+> exposition** (plans « Pip se promène » et « La poursuite ») quand le contournement changeait pendant
+> l'obturation ; corrigé. Reste connu : aucune anticipation (un personnage qui passe derrière un décor
+> peut disparaître ~0,3 s).
 
 ### L2 — Aucune garde de non-régression sur le rendu du film (faible)
 Les goldens ne couvrent que l'éditeur ; `fx::apply_look` a des tests unitaires, mais un changement
@@ -88,4 +96,4 @@ touchés, tests toujours verts).
 ## Plan proposé (par ordre)
 1. Commiter l'état actuel (déjà vert : fmt, clippy, tests).
 2. ~~M2~~, ~~M3~~, ~~M1~~ — faits le 14/12.
-3. L1 (tests + `max_orbit`) puis L2 (golden film).
+3. ~~L1~~ fait le 14/12 ; reste L2 (golden film).

@@ -74,14 +74,19 @@ La vidéo est encodée en H.264 `-crf 15 -tune animation` (22 Mo pour 24 s).
 | `sky`, `light` | Retouches du ciel (`horizon`, `zenith`, `fog_color`, `fog_density`, `bloom`, `sun_glow`) et de la lumière (`dir`, `color`, `ambient`) |
 | `requests` | Requêtes du pont `pilot` (`{"cmd":"lua",…}`) exécutées au début du plan. **Liste blanche** : `console`, `lua`, `logs`, `scene`, `state`, `input`, `player`, `camera`, `object`, `options`, `add`, `import`, `get`, `set`, `delete`, `duplicate`, `damage`. `scene_cmd` (écriture/remplacement de scène), `net`, `screenshot` et `auth` sont **refusés au chargement** (un épisode ne doit ni écrire sur le disque ni ouvrir de connexion) ; pour changer de décor, utiliser `scene`/`demo` du plan. Le Lua est sandboxé. |
 
-**Anti-obstruction** (`camera.avoid`, vrai par défaut) : à chaque image, un rayon est lancé de la
-cible vers la caméra contre les boîtes englobantes des décors fixes (hors acteurs, sol, petits ou plats
-objets). S'il est bouché, la caméra **tourne autour de la cible** jusqu'au plus petit lacet dégagé
-(glissement de 4° par image, pas de saut) ; si aucune direction n'est libre, elle se rapproche
-jusqu'à `min_distance` (2,5 m). Limites : les boîtes sont grossières (un pavillon ouvert compte
-comme plein) et les objets fins (tournesols) sont ignorés — pour un plan serré, masquer le décor
-gênant avec `set` + `visible: false` (c'est de la direction artistique, pas un bug). `avoid: false`
-pour les plans larges.
+**Anti-obstruction** (`camera.avoid`, vrai par défaut) : à chaque image, un couloir de 3 rayons
+(centre + ±0,45 m) est lancé de la cible vers la caméra contre les boîtes englobantes des décors fixes
+(hors acteurs, sol, petits ou plats objets). S'il est bouché, la caméra **tourne autour de la cible**
+jusqu'au plus petit lacet dégagé (pas de 12°, au plus `max_orbit` degrés — 75° par défaut, 0 = jamais
+de tour) et y glisse à 45°/s maximum (elle saute seulement si sa position actuelle est elle-même
+bouchée). Si aucune direction n'est libre dans cette limite, elle se rapproche jusqu'à `min_distance`
+(2,5 m), puis se réécarte doucement. Le contournement est **figé pendant les sous-images du flou de
+mouvement** : pas de double exposition lors d'un changement de côté.
+
+Limites : boîtes grossières (un pavillon ouvert compte comme plein), objets fins (tournesols) ignorés,
+aucune anticipation (la caméra réagit quand la vue est déjà bouchée : un personnage qui passe derrière
+un décor peut disparaître une fraction de seconde). Pour un plan serré, masquer le décor gênant avec
+`set` + `visible: false` (direction artistique, pas un bug). `avoid: false` pour les plans larges.
 
 **Flou de mouvement** : seule la **caméra** est brouillée ; personnages et animations restent nets.
 
