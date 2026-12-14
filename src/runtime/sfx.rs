@@ -237,6 +237,31 @@ pub fn play_tube(audio: &mut Audio, freq: f32, force: f32) {
     audio.play_bytes(&key, &wav, gain, 1.0);
 }
 
+/// WAV (PCM 16 bits mono 44,1 kHz) d'un effet par son nom Lua (`sfx("jump")`),
+/// sans passer par le périphérique audio ni la variation aléatoire : le mode
+/// film (`crate::film`) mixe sa bande-son hors-ligne avec. `None` si inconnu.
+pub fn sfx_wav_by_name(name: &str) -> Option<Vec<u8>> {
+    let sfx = match name {
+        "pickup" => Sfx::Pickup,
+        "jump" => Sfx::Jump,
+        "win" => Sfx::Win,
+        "lose" => Sfx::Lose,
+        "hit" => Sfx::Hit,
+        "defeat" => Sfx::Defeat,
+        "wave" => Sfx::WaveStart,
+        "ally" => Sfx::AllyDown,
+        "wake" => Sfx::CreatureWake,
+        _ => return None,
+    };
+    let (segs, vol) = sfx.segments();
+    Some(synth_wav(segs, vol))
+}
+
+/// WAV d'une note de tube frappé à `freq` Hz, pour le mixage hors-ligne du mode film.
+pub fn tube_wav_for(freq: f32) -> Vec<u8> {
+    tube_wav(freq.clamp(20.0, 8_000.0))
+}
+
 /// En-tête WAV canonique + données PCM little-endian.
 fn wav_bytes(sample_rate: u32, samples: &[i16]) -> Vec<u8> {
     let data_len = (samples.len() * 2) as u32;

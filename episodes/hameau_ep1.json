@@ -1,0 +1,473 @@
+{
+  "title": "Le Hameau — Épisode 1 : Le mouton qui s'enfuit",
+  "width": 1280,
+  "height": 720,
+  "fps": 30,
+  "shots": [
+    {
+      "name": "Titre",
+      "duration": 2.6,
+      "card": {
+        "text": "Le Hameau",
+        "subtitle": "Épisode 1 — Le mouton qui s'enfuit"
+      },
+      "fade_out": 0.5,
+      "sounds": [
+        {
+          "at": 0.0,
+          "tube": "C4",
+          "force": 0.8
+        },
+        {
+          "at": 0.25,
+          "tube": "E4",
+          "force": 0.8
+        },
+        {
+          "at": 0.5,
+          "tube": "G4",
+          "force": 0.8
+        },
+        {
+          "at": 0.8,
+          "tube": "C5",
+          "force": 0.9
+        }
+      ]
+    },
+    {
+      "name": "Plan large",
+      "duration": 4.0,
+      "demo": "hameau",
+      "sky": {
+        "horizon": [
+          0.8,
+          0.92,
+          1.0
+        ],
+        "zenith": [
+          0.3,
+          0.58,
+          0.95
+        ],
+        "fog_color": [
+          0.82,
+          0.92,
+          1.0
+        ],
+        "fog_density": 0.0012,
+        "bloom": 0.08,
+        "sun_glow": 0.5
+      },
+      "light": {
+        "color": [
+          1.0,
+          0.95,
+          0.85
+        ],
+        "ambient": 0.38
+      },
+      "set": [
+        {
+          "prefix": "Errant",
+          "visible": false
+        },
+        {
+          "prefix": "Créature",
+          "visible": false
+        },
+        {
+          "obj": "Joueur",
+          "pos": [
+            8.0,
+            0.0,
+            -8.0
+          ]
+        }
+      ],
+      "camera": {
+        "from": {
+          "target": [
+            0,
+            1.5,
+            -2
+          ],
+          "yaw": -50,
+          "pitch": 28,
+          "distance": 30
+        },
+        "to": {
+          "yaw": -20,
+          "pitch": 22,
+          "distance": 24
+        },
+        "ease": "inout"
+      },
+      "fade_in": 0.5,
+      "captions": [
+        {
+          "text": "Un matin tranquille au hameau…",
+          "start": 0.6,
+          "end": 3.8
+        }
+      ]
+    },
+    {
+      "name": "Pip se promène",
+      "duration": 4.0,
+      "set": [
+        {
+          "obj": "Joueur",
+          "anim": "Walk"
+        }
+      ],
+      "tracks": [
+        {
+          "obj": "Joueur",
+          "ease": "linear",
+          "path": [
+            [
+              8,
+              0,
+              -8
+            ],
+            [
+              4,
+              0,
+              -5
+            ],
+            [
+              1,
+              0,
+              -2.5
+            ]
+          ],
+          "face_motion": true
+        }
+      ],
+      "look_at": "Joueur",
+      "look_offset": [
+        0,
+        1.0,
+        0
+      ],
+      "camera": {
+        "from": {
+          "yaw": 55,
+          "pitch": 14,
+          "distance": 7.5
+        },
+        "to": {
+          "yaw": 30,
+          "pitch": 12,
+          "distance": 6
+        }
+      },
+      "captions": [
+        {
+          "speaker": "Pip",
+          "text": "Quelle belle journée pour une balade !",
+          "start": 0.5,
+          "end": 3.8
+        }
+      ]
+    },
+    {
+      "name": "Le mouton s'échappe",
+      "duration": 3.5,
+      "camera": {
+        "from": {
+          "target": [
+            6.0,
+            0.6,
+            -12.8
+          ],
+          "yaw": 215,
+          "pitch": 26,
+          "distance": 9
+        },
+        "to": {
+          "target": [
+            2.8,
+            0.6,
+            -9.8
+          ],
+          "yaw": 235,
+          "pitch": 24,
+          "distance": 8
+        }
+      },
+      "tracks": [
+        {
+          "obj": "Mouton Nord-Est",
+          "start": 0.8,
+          "end": 3.5,
+          "ease": "in",
+          "path": [
+            [
+              7.5,
+              0,
+              -14.2
+            ],
+            [
+              3.5,
+              0,
+              -12.2
+            ],
+            [
+              2,
+              0,
+              -8.5
+            ],
+            [
+              1.5,
+              0,
+              -6
+            ]
+          ],
+          "face_motion": true,
+          "bounce": {
+            "height": 0.55,
+            "count": 6,
+            "squash": 0.28
+          }
+        }
+      ],
+      "captions": [
+        {
+          "speaker": "Mouton",
+          "text": "Bêêêê !",
+          "start": 0.4,
+          "end": 2.0
+        }
+      ],
+      "sounds": [
+        {
+          "at": 0.4,
+          "sfx": "wake"
+        },
+        {
+          "at": 0.95,
+          "tube": "G5",
+          "force": 0.6
+        },
+        {
+          "at": 1.3,
+          "tube": "E5",
+          "force": 0.6
+        },
+        {
+          "at": 1.65,
+          "tube": "G5",
+          "force": 0.6
+        },
+        {
+          "at": 2.0,
+          "tube": "E5",
+          "force": 0.6
+        },
+        {
+          "at": 2.35,
+          "tube": "G5",
+          "force": 0.6
+        },
+        {
+          "at": 2.7,
+          "tube": "C6",
+          "force": 0.6
+        }
+      ],
+      "set": [
+        {
+          "obj": "Joueur",
+          "anim": "Idle"
+        },
+        {
+          "obj": "Mouton Nord-Est",
+          "pos": [
+            7.5,
+            0,
+            -14.2
+          ]
+        }
+      ]
+    },
+    {
+      "name": "La poursuite",
+      "duration": 4.5,
+      "camera": {
+        "from": {
+          "yaw": 50,
+          "pitch": 34,
+          "distance": 9
+        },
+        "to": {
+          "yaw": -20,
+          "pitch": 36,
+          "distance": 9
+        }
+      },
+      "set": [
+        {
+          "obj": "Joueur",
+          "anim": "Walk",
+          "anim_speed": 1.8
+        }
+      ],
+      "tracks": [
+        {
+          "obj": "Mouton Nord-Est",
+          "ease": "linear",
+          "path": [
+            [
+              1.5,
+              0,
+              -6
+            ],
+            [
+              0,
+              0,
+              -2.2
+            ],
+            [
+              -2.8,
+              0,
+              1.5
+            ],
+            [
+              -3.4,
+              0,
+              5.2
+            ]
+          ],
+          "face_motion": true,
+          "bounce": {
+            "height": 0.5,
+            "count": 8,
+            "squash": 0.28
+          }
+        },
+        {
+          "obj": "Joueur",
+          "ease": "linear",
+          "path": [
+            [
+              1,
+              0,
+              -2.5
+            ],
+            [
+              1,
+              0,
+              -2.5
+            ],
+            [
+              -0.5,
+              0,
+              0.5
+            ],
+            [
+              -2.2,
+              0,
+              3.2
+            ],
+            [
+              -2.2,
+              0,
+              4.4
+            ]
+          ],
+          "face_motion": true
+        }
+      ],
+      "captions": [
+        {
+          "speaker": "Pip",
+          "text": "Reviens ici, petit mouton !",
+          "start": 0.5,
+          "end": 4.0
+        }
+      ],
+      "sounds": [
+        {
+          "at": 0.2,
+          "sfx": "wave"
+        }
+      ],
+      "look_at": "Joueur",
+      "look_offset": [
+        0,
+        0.8,
+        0
+      ]
+    },
+    {
+      "name": "Rattrapé",
+      "duration": 3.5,
+      "set": [
+        {
+          "obj": "Joueur",
+          "anim": "Idle",
+          "anim_speed": 1.0
+        }
+      ],
+      "camera": {
+        "from": {
+          "target": [
+            -2.8,
+            0.9,
+            4.8
+          ],
+          "yaw": -15,
+          "pitch": 18,
+          "distance": 8
+        },
+        "to": {
+          "yaw": -30,
+          "pitch": 14,
+          "distance": 5.5
+        }
+      },
+      "tracks": [
+        {
+          "obj": "Joueur",
+          "start": 0.9,
+          "end": 1.9,
+          "bounce": {
+            "height": 0.7,
+            "count": 1,
+            "squash": 0.2
+          }
+        }
+      ],
+      "captions": [
+        {
+          "speaker": "Pip",
+          "text": "Ha ! Attrapé !",
+          "start": 0.9,
+          "end": 3.2
+        }
+      ],
+      "sounds": [
+        {
+          "at": 0.9,
+          "sfx": "jump"
+        },
+        {
+          "at": 1.5,
+          "sfx": "win"
+        }
+      ]
+    },
+    {
+      "name": "À suivre",
+      "duration": 2.4,
+      "card": {
+        "text": "Fin",
+        "subtitle": "Rendez-vous à l'épisode 2"
+      },
+      "fade_in": 0.4,
+      "fade_out": 0.6
+    }
+  ]
+}

@@ -979,6 +979,14 @@ impl AppState {
         true
     }
 
+    /// Mode « film » (`crate::film`) : fait avancer **seulement** les clips
+    /// d'animation squelettale de `dt` secondes, sans Play, sans physique ni
+    /// scripts — la scène reste exactement telle que le réalisateur l'a posée,
+    /// les personnages animés bougent quand même.
+    pub fn film_advance_animations(&mut self, dt: f32) {
+        advance_animation_clips(&mut self.scene, dt);
+    }
+
     /// Arrêt **synchrone** de Play (roadmap post-audit UX v2 2026-09-04, 3.4) :
     /// à appeler avant tout changement de scène (Ouvrir, Démos, Nouvelle
     /// scène…) demandé pendant une partie. Sans ça, `advance_play` détectait

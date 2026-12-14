@@ -632,6 +632,14 @@ impl AppState {
         });
     }
 
+    /// Mode « film » (`crate::film`) : draine les imports glTF terminés et dit
+    /// s'il en reste en cours — le réalisateur attend `false` avant de filmer,
+    /// sinon les personnages apparaissent en cours de plan.
+    pub fn film_settle_imports(&mut self) -> bool {
+        self.poll_imports();
+        !self.async_load.importing.is_empty()
+    }
+
     /// Récupère les imports terminés et les ajoute à la scène (appelé chaque frame).
     pub(super) fn poll_imports(&mut self) {
         while let Ok((requested, res)) = self.async_load.import_rx.try_recv() {

@@ -19,6 +19,9 @@ pub mod app;
 pub mod assets;
 pub mod crash_log;
 pub mod editor;
+/// Mode film : épisodes JSON rendus image par image en mini-série (cf. `docs/FILM.md`).
+#[cfg(not(any(target_os = "ios", target_os = "android", target_arch = "wasm32")))]
+pub mod film;
 /// Manettes macOS via GameController (la lecture HID brute décode mal une Switch Pro en Bluetooth).
 #[cfg(target_os = "macos")]
 pub mod gamepad_mac;

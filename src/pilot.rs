@@ -306,6 +306,17 @@ fn handle_request(line: &str, app: &mut AppState, renderer: Option<&mut Renderer
     }
 }
 
+/// Exécute **une requête du pont sans socket** (même JSON que sur le fil, mêmes
+/// verbes) : sert au mode film (`crate::film`) pour réutiliser `object`,
+/// `camera`, `lua`, `console`… tels quels dans un script d'épisode.
+pub fn run_request(
+    request: &serde_json::Value,
+    app: &mut AppState,
+    renderer: Option<&mut Renderer>,
+) -> Result<serde_json::Value, String> {
+    dispatch(&request.to_string(), app, renderer)
+}
+
 fn dispatch(
     line: &str,
     app: &mut AppState,

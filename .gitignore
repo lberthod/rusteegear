@@ -29,3 +29,6 @@ __pycache__/
 # Loader OpenXR Khronos pour l'APK Quest : téléchargé et mis en cache par
 # packaging/build_quest.sh (AAR Maven Central), jamais versionné.
 /packaging/quest/runtime_libs/
+
+# Mode film (src/film, src/bin/film.rs) : vidéos rendues, jamais versionnées.
+/film_out/

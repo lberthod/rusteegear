@@ -2118,6 +2118,7 @@ dependencies = [
 name = "motor3derust"
 version = "0.1.0"
 dependencies = [
+ "ab_glyph",
  "android_logger",
  "ash",
  "bincode",

@@ -172,6 +172,9 @@ texpresso = "2.0.2"
 # sélecteur de fichiers/appel HTTP web passerait par `web-sys`/`fetch`, hors scope
 # tant que le Sprint 115 (assets & audio web) n'est pas là.
 [target.'cfg(not(any(target_os = "ios", target_os = "android", target_arch = "wasm32")))'.dependencies]
+# Mode film (`src/film.rs`) : sous-titres et cartons dessinés sur les images rendues ; déjà
+# présent dans l'arbre via egui, aucune dépendance nouvelle à télécharger.
+ab_glyph = "0.2"
 rfd = "0.17.2"
 ureq = { version = "2.12", features = ["json"] }
 # Hot-reload des assets de projet (Sprint 111) : concept desktop uniquement — pas de
