@@ -147,7 +147,7 @@ jobs:
     runs-on: macos-latest
     steps:
       # Pas de `lfs: true` ici (roadmap post-audit 2026-09-03, 0.3) :
-      # tests/golden_render.rs et golden_skinning.rs ne référencent aucun
+      # tests/golden_render.rs, golden_skinning.rs et golden_film.rs ne référencent aucun
       # fichier d'assets/models/, inutile de payer le téléchargement LFS.
       - uses: actions/checkout@v4
 
@@ -159,8 +159,8 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
-      - name: Tests goldens (rendu + skinning)
-        run: cargo test --test golden_render --test golden_skinning
+      - name: Tests goldens (rendu + skinning + film)
+        run: cargo test --test golden_render --test golden_skinning --test golden_film
 
   # Vérifie que la lib compile pour les cibles mobiles (build seul, pas de tests).
   cross-build:

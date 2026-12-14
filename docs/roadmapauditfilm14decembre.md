@@ -62,10 +62,18 @@ deux appels), option `max_orbit` (degrés) pour borner le contournement.
 > l'obturation ; corrigé. Reste connu : aucune anticipation (un personnage qui passe derrière un décor
 > peut disparaître ~0,3 s).
 
-### L2 — Aucune garde de non-régression sur le rendu du film (faible)
+### L2 — Aucune garde de non-régression sur le rendu du film (faible) — ✅ corrigé le 14/12
 Les goldens ne couvrent que l'éditeur ; `fx::apply_look` a des tests unitaires, mais un changement
 du renderer HQ ou du look peut dégrader tous les épisodes sans alerte.
 *Correction* : un golden du plan « Rattrapé » à 320×180, msaa 1, shutter 0 (tolérance faible).
+
+> **Correctif L2.** `tests/golden_film.rs` : un plan de bout en bout (décor construit dans le test,
+> caméra derrière un mur → anti-obstruction, flou de mouvement, look dessin animé) comparé à
+> `tests/golden/film_avoid.png` (320×180, tolérance 12/canal, 1 % de pixels), plus deux garde-fous :
+> déterminisme (deux rendus identiques) et « l'anti-obstruction change l'image » (>20 %). Sensibilité
+> mesurée en cassant le look : levels 5→3 = 53 % de pixels, saturation = 8,8 %, vignette = 6 %,
+> contours = 4,1 % → tous détectés ; la netteté (0,00 %) ne l'est pas (couverte par les tests de `fx`).
+> Sautés sans GPU ; exécutés par le job CI « goldens » (`--test golden_film` ajouté).
 
 ### L3 — Hygiène (corrigé pendant l'audit)
 `cargo fmt --all --check` échouait sur 6 blocs (`bin/film.rs`, `fx.rs`, `mod.rs`) → **le job CI
@@ -96,4 +104,4 @@ touchés, tests toujours verts).
 ## Plan proposé (par ordre)
 1. Commiter l'état actuel (déjà vert : fmt, clippy, tests).
 2. ~~M2~~, ~~M3~~, ~~M1~~ — faits le 14/12.
-3. ~~L1~~ fait le 14/12 ; reste L2 (golden film).
+3. ~~L1~~, ~~L2~~ faits le 14/12. Rien d'ouvert hormis I1 (Windows/Linux, `cargo audit`).
