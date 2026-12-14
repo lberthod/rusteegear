@@ -187,8 +187,13 @@ fn run() -> Result<(), String> {
     };
 
     let director = Director::new(ep, &base_dir)?;
-    let mut renderer = pollster::block_on(Renderer::new_headless(render_size.0, render_size.1))
-        .map_err(|e| format!("pas de GPU exploitable pour le rendu hors-écran : {e}"))?;
+    let mut renderer = pollster::block_on(Renderer::new_headless_hq(
+        render_size.0,
+        render_size.1,
+        director.episode().msaa,
+        director.episode().shadow_size,
+    ))
+    .map_err(|e| format!("pas de GPU exploitable pour le rendu hors-écran : {e}"))?;
     let mut app = AppState::default();
 
     if let Some((idx, seconds, out)) = &args.still {
@@ -239,6 +244,7 @@ fn run() -> Result<(), String> {
         }
         let wav_path =
             std::env::temp_dir().join(format!("rusteegear-film-{}.wav", std::process::id()));
+        let log_path = ffmpeg_log_path();
         let mut cmd = Command::new("ffmpeg");
         cmd.args([
             "-y",
@@ -256,12 +262,26 @@ fn run() -> Result<(), String> {
             cmd.arg("-i").arg(&wav_path);
         }
         cmd.args([
-            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "17", "-preset", "medium",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-crf",
+            "15",
+            "-preset",
+            "slow",
+            "-tune",
+            "animation",
         ]);
         if soundtrack.is_some() {
             cmd.args(["-c:a", "aac", "-b:a", "160k", "-shortest"]);
         }
         cmd.args(["-movflags", "+faststart"]).arg(&out_path);
+        // stderr dans un fichier (pas un tube : aucun risque de blocage) pour pouvoir
+        // citer la vraie raison d'un échec au lieu d'un « Broken pipe » muet.
+        let log = std::fs::File::create(&log_path)
+            .map_err(|e| format!("journal ffmpeg {} : {e}", log_path.display()))?;
+        cmd.stderr(Stdio::from(log));
         ffmpeg = Some(cmd.stdin(Stdio::piped()).spawn().map_err(|e| {
             format!("ffmpeg introuvable ou illisible ({e}) — installez-le ou utilisez --frames")
         })?);
@@ -270,7 +290,7 @@ fn run() -> Result<(), String> {
     let started = std::time::Instant::now();
     let mut pipe = ffmpeg.as_mut().and_then(|c| c.stdin.take());
     let frames_dir = args.frames_dir.clone();
-    let delivered = director.render(&mut app, &mut renderer, args.shot, |n, rgba| {
+    let rendered = director.render(&mut app, &mut renderer, args.shot, |n, rgba| {
         if let Some(dir) = &frames_dir {
             let f = dir.join(format!("frame_{n:05}.png"));
             image::save_buffer(&f, rgba, w, h, image::ColorType::Rgba8)
@@ -289,16 +309,21 @@ fn run() -> Result<(), String> {
             );
         }
         Ok(())
-    })?;
+    });
     eprintln!();
     drop(pipe);
     if let Some(mut child) = ffmpeg {
-        let status = child.wait().map_err(|e| format!("ffmpeg : {e}"))?;
+        let status = child.wait().map_err(|e| format!("ffmpeg : {e}"));
+        let log = std::fs::read_to_string(ffmpeg_log_path()).unwrap_or_default();
+        let _ = std::fs::remove_file(ffmpeg_log_path());
         let _ = std::fs::remove_file(
             std::env::temp_dir().join(format!("rusteegear-film-{}.wav", std::process::id())),
         );
+        let explain = |e: String| ffmpeg_failure(&e, &log);
+        let delivered = rendered.map_err(explain)?;
+        let status = status?;
         if !status.success() {
-            return Err(format!("ffmpeg a échoué ({status})"));
+            return Err(ffmpeg_failure(&format!("ffmpeg a échoué ({status})"), &log));
         }
         let size = std::fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
         println!(
@@ -308,12 +333,29 @@ fn run() -> Result<(), String> {
             started.elapsed().as_secs_f32()
         );
     } else {
+        let delivered = rendered?;
         println!(
             "✔ {delivered} images PNG → {}",
             frames_dir.unwrap().display()
         );
     }
     Ok(())
+}
+
+/// Journal de l'erreur standard de ffmpeg (un fichier par processus).
+fn ffmpeg_log_path() -> PathBuf {
+    std::env::temp_dir().join(format!("rusteegear-film-{}.log", std::process::id()))
+}
+
+/// Message d'échec : l'erreur de `film` suivie des dernières lignes de ffmpeg.
+fn ffmpeg_failure(err: &str, log: &str) -> String {
+    let tail: Vec<&str> = log.lines().rev().take(6).collect();
+    if tail.is_empty() {
+        err.to_string()
+    } else {
+        let tail: Vec<&str> = tail.into_iter().rev().collect();
+        format!("{err}\n  ffmpeg dit :\n    {}", tail.join("\n    "))
+    }
 }
 
 fn main() {

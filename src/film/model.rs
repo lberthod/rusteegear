@@ -19,9 +19,31 @@ fn d_ss() -> u32 {
 fn d_one() -> f32 {
     1.0
 }
+fn d_true() -> bool {
+    true
+}
+fn d_min_distance() -> f32 {
+    2.5
+}
+fn d_msaa() -> u32 {
+    4
+}
+fn d_shadow() -> u32 {
+    4096
+}
+fn d_motion() -> u32 {
+    3
+}
+fn d_shutter() -> f32 {
+    0.3
+}
+
+/// Plus grand côté (px) de la texture de rendu : limite usuelle des GPU (Metal, Vulkan).
+pub const MAX_RENDER_DIM: u32 = 16384;
 
 /// Un épisode : réglages vidéo globaux + liste de plans mis bout à bout.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Episode {
     #[serde(default)]
     pub title: String,
@@ -35,6 +57,21 @@ pub struct Episode {
     /// (le rendu headless n'a pas d'anti-crénelage MSAA). 1 = désactivé, 2 par défaut.
     #[serde(default = "d_ss")]
     pub supersample: u32,
+    /// Échantillons MSAA du rendu 3D (1 à 8 ; repli automatique si le GPU ne les supporte pas).
+    #[serde(default = "d_msaa")]
+    pub msaa: u32,
+    /// Côté (texels) de chaque cascade d'ombre : 4096 = ombres nettes (2048 dans l'éditeur).
+    #[serde(default = "d_shadow")]
+    pub shadow_size: u32,
+    /// Sous-images par image vidéo, moyennées : **flou de mouvement** et bords plus doux
+    /// (1 = désactivé ; 3 par défaut ; le rendu coûte ×N).
+    #[serde(default = "d_motion")]
+    pub motion_samples: u32,
+    /// Fraction de l'intervalle entre deux images pendant laquelle l'« obturateur » reste
+    /// ouvert (0.5 = obturateur 180°, l'aspect ciné ; 0.3 par défaut, plus net pour un dessin animé ;
+    /// 1 = flou maximal).
+    #[serde(default = "d_shutter")]
+    pub shutter: f32,
     /// Chemin d'une police `.ttf`/`.otf` pour les sous-titres (défaut : une police
     /// arrondie du système si on la trouve, sinon celle embarquée par egui).
     #[serde(default)]
@@ -46,6 +83,7 @@ pub struct Episode {
 
 /// Post-traitement « dessin animé » appliqué à chaque image, après le rendu 3D.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 #[serde(default)]
 pub struct Look {
     /// Force du trait d'encre autour des formes (0 = aucun, 1 = franc).
@@ -63,19 +101,32 @@ pub struct Look {
     pub saturation: f32,
     /// Assombrissement des coins (0 = aucun).
     pub vignette: f32,
+    /// Contraste autour du gris moyen (1 = inchangé) : chasse le voile laiteux du brouillard.
+    pub contrast: f32,
+    /// Chaleur de l'étalonnage (+ = plus chaud/doré, − = plus froid), de l'ordre de ±0.05.
+    pub warmth: f32,
+    /// Netteté (masque flou) : 0 = aucune, 0.5 = marquée.
+    pub sharpen: f32,
+    /// Part de la couleur locale dans la couleur du trait (0 = encre unie, 1 = trait
+    /// couleur de l'objet, assombri) : des contours « dessinés à la main » plutôt que noirs.
+    pub ink_tint: f32,
 }
 
 impl Default for Look {
     /// Le réglage « dessin animé » par défaut : trait d'encre, aplats doux, couleurs vives.
     fn default() -> Self {
         Self {
-            outline: 0.85,
-            edge_threshold: 0.16,
+            outline: 1.0,
+            edge_threshold: 0.10,
             ink: [0.07, 0.05, 0.10],
-            levels: 6,
-            flatten: 0.55,
-            saturation: 1.25,
-            vignette: 0.18,
+            levels: 5,
+            flatten: 0.7,
+            saturation: 1.22,
+            vignette: 0.16,
+            contrast: 1.14,
+            warmth: 0.03,
+            sharpen: 0.35,
+            ink_tint: 0.25,
         }
     }
 }
@@ -91,12 +142,17 @@ impl Look {
             flatten: 0.0,
             saturation: 1.0,
             vignette: 0.0,
+            contrast: 1.0,
+            warmth: 0.0,
+            sharpen: 0.0,
+            ink_tint: 0.0,
         }
     }
 }
 
 /// Un plan : un décor (nouveau ou celui du plan précédent), une caméra, des acteurs.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Shot {
     #[serde(default)]
     pub name: String,
@@ -147,6 +203,7 @@ pub struct Shot {
 
 /// Carton plein cadre.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Card {
     pub text: String,
     #[serde(default)]
@@ -188,6 +245,7 @@ pub enum Ease {
 
 /// Pose de caméra partielle : un champ absent garde la valeur courante (ou celle de départ).
 #[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CamPose {
     #[serde(default)]
     pub target: Option<[f32; 3]>,
@@ -206,6 +264,7 @@ pub struct CamPose {
 
 /// Mouvement de caméra d'un plan : de `from` vers `to` (ou fixe si `to` est absent).
 #[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CamMove {
     #[serde(default)]
     pub from: CamPose,
@@ -219,10 +278,19 @@ pub struct CamMove {
     /// Amplitude d'un tremblement (m) : impacts, explosions.
     #[serde(default)]
     pub shake: f32,
+    /// Anti-obstruction : si un décor (mur, toit, arbre…) se trouve entre la cible et la
+    /// caméra, celle-ci **tourne autour de la cible** jusqu'à une ligne de vue dégagée (et ne se
+    /// rapproche que si aucune direction n'est libre) plutôt que de filmer à travers.
+    #[serde(default = "d_true")]
+    pub avoid: bool,
+    /// Distance minimale (m) que l'anti-obstruction peut imposer.
+    #[serde(default = "d_min_distance")]
+    pub min_distance: f32,
 }
 
 /// Réglage instantané d'un objet, posé au début du plan.
 #[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Patch {
     /// Nom exact de l'objet (tous les objets de ce nom sont visés)…
     #[serde(default)]
@@ -275,6 +343,7 @@ impl Scale {
 
 /// Pose partielle d'un objet (début ou fin d'une piste).
 #[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PoseSpec {
     #[serde(default)]
     pub pos: Option<[f32; 3]>,
@@ -286,6 +355,7 @@ pub struct PoseSpec {
 
 /// Rebond de dessin animé : l'objet saute `count` fois, s'écrase au contact du sol.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Bounce {
     /// Hauteur des sauts (m).
     pub height: f32,
@@ -299,6 +369,7 @@ pub struct Bounce {
 /// Mouvement d'un objet dans le plan. Une piste n'écrit que les canaux qu'elle décrit
 /// (position, rotation, échelle) ; la pose avant `start` est celle de départ, après `end` celle d'arrivée.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Track {
     #[serde(default)]
     pub obj: Option<String>,
@@ -333,6 +404,7 @@ pub struct Track {
 
 /// Sous-titre / réplique, avec le nom du personnage qui parle.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Caption {
     pub text: String,
     #[serde(default)]
@@ -353,6 +425,7 @@ fn speaker_color() -> [f32; 3] {
 
 /// Un son de la bande-son : bruitage synthétisé du moteur ou note de tube frappé.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Sound {
     /// Instant dans le plan (s).
     #[serde(default)]
@@ -370,6 +443,7 @@ pub struct Sound {
 
 /// Retouche du ciel (champs absents = inchangés).
 #[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SkyPatch {
     pub horizon: Option<[f32; 3]>,
     pub zenith: Option<[f32; 3]>,
@@ -381,6 +455,7 @@ pub struct SkyPatch {
 
 /// Retouche de la lumière principale.
 #[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct LightPatch {
     pub dir: Option<[f32; 3]>,
     pub color: Option<[f32; 3]>,
@@ -418,8 +493,33 @@ impl Episode {
                 self.width, self.height
             ));
         }
+        // yuv420p (H.264) impose des dimensions paires ; sans ce contrôle ffmpeg refuse
+        // l'entrée après le premier plan et on ne voit qu'un « Broken pipe ».
+        if !self.width.is_multiple_of(2) || !self.height.is_multiple_of(2) {
+            return Err(format!(
+                "`width` et `height` doivent être pairs (reçu {}×{})",
+                self.width, self.height
+            ));
+        }
         if !(1..=4).contains(&self.supersample) {
             return Err("`supersample` doit être entre 1 et 4".into());
+        }
+        // La texture de rendu (taille × supersample) doit tenir dans la limite des GPU.
+        let (rw, rh) = (
+            self.width * self.supersample,
+            self.height * self.supersample,
+        );
+        if rw > MAX_RENDER_DIM || rh > MAX_RENDER_DIM {
+            return Err(format!(
+                "rendu {rw}×{rh} (taille × `supersample`) : au plus {MAX_RENDER_DIM} px par côté — \
+                 réduisez `supersample` ou la taille"
+            ));
+        }
+        if !(1..=8).contains(&self.msaa) || !(1..=16).contains(&self.motion_samples) {
+            return Err("`msaa` doit être entre 1 et 8, `motion_samples` entre 1 et 16".into());
+        }
+        if !(0.0..=1.0).contains(&self.shutter) {
+            return Err("`shutter` doit être entre 0 et 1".into());
         }
         for (i, s) in self.shots.iter().enumerate() {
             if !(s.duration > 0.0 && s.duration <= 600.0) {
@@ -506,5 +606,51 @@ mod tests {
         assert_eq!(p.scale.unwrap().vec3(), glam::Vec3::splat(2.0));
         let p: Patch = serde_json::from_str(r#"{"obj":"a","scale":[1,2,3]}"#).unwrap();
         assert_eq!(p.scale.unwrap().vec3(), glam::Vec3::new(1.0, 2.0, 3.0));
+    }
+
+    #[test]
+    fn unknown_keys_are_rejected_instead_of_silently_ignored() {
+        // « form » pour « from » : sans deny_unknown_fields, le plan se rendrait sans caméra.
+        let e = Episode::from_json(r#"{"shots":[{"duration":1,"camera":{"form":{"yaw":1}}}]}"#)
+            .unwrap_err();
+        assert!(e.contains("form"), "la clé fautive est citée : {e}");
+        let e = Episode::from_json(r#"{"shots":[{"duration":1,"captons":[]}]}"#).unwrap_err();
+        assert!(e.contains("captons"), "{e}");
+        // Imbriqué : un look, une piste, un son, un patch.
+        for bad in [
+            r#"{"look":{"outlin":1},"shots":[{"duration":1}]}"#,
+            r#"{"shots":[{"duration":1,"tracks":[{"obj":"a","frm":[0,0,0]}]}]}"#,
+            r#"{"shots":[{"duration":1,"sounds":[{"sfx":"hit","att":0}]}]}"#,
+            r#"{"shots":[{"duration":1,"set":[{"obj":"a","colour":[1,1,1]}]}]}"#,
+            r#"{"lenght":3,"shots":[{"duration":1}]}"#,
+        ] {
+            assert!(Episode::from_json(bad).is_err(), "devrait échouer : {bad}");
+        }
+    }
+
+    #[test]
+    fn video_size_must_be_even_and_fit_the_gpu() {
+        let ep = |w: u32, h: u32, ss: u32| {
+            Episode::from_json(&format!(
+                r#"{{"width":{w},"height":{h},"supersample":{ss},"shots":[{{"duration":1}}]}}"#
+            ))
+        };
+        assert!(ep(1280, 720, 2).is_ok());
+        assert!(ep(7680, 4320, 2).is_ok(), "15360 ≤ 16384");
+        assert!(ep(641, 360, 1).unwrap_err().contains("pairs"));
+        assert!(ep(640, 361, 1).unwrap_err().contains("pairs"));
+        let e = ep(7680, 4320, 4).unwrap_err();
+        assert!(e.contains("30720") && e.contains("supersample"), "{e}");
+    }
+
+    #[test]
+    fn the_pilot_episode_stays_valid() {
+        // Garde-fou : les contrôles stricts ne doivent pas casser l'épisode livré.
+        let text = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/episodes/hameau_ep1.json"
+        ))
+        .unwrap();
+        Episode::from_json(&text).unwrap();
     }
 }

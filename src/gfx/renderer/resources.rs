@@ -21,10 +21,33 @@ impl Renderer {
         Self::new_impl(None, size, false).await
     }
 
+    /// Rendu headless **haute qualité** pour le mode film (`crate::film`) : MSAA et carte
+    /// d'ombre réglables au lieu des valeurs de référence des goldens (1 échantillon,
+    /// `SHADOW_SIZE`). `msaa` retombe à 1 si l'adaptateur ne supporte pas ce nombre
+    /// d'échantillons ; `Renderer::new_headless` reste inchangé (goldens déterministes).
+    pub async fn new_headless_hq(
+        width: u32,
+        height: u32,
+        msaa: u32,
+        shadow_size: u32,
+    ) -> Result<Renderer, String> {
+        let size = winit::dpi::PhysicalSize::new(width.max(1), height.max(1));
+        Self::new_impl_hq(None, size, false, Some((msaa, shadow_size))).await
+    }
+
     pub(super) async fn new_impl(
         window: Option<Arc<Window>>,
         size: winit::dpi::PhysicalSize<u32>,
         player: bool,
+    ) -> Result<Renderer, String> {
+        Self::new_impl_hq(window, size, player, None).await
+    }
+
+    async fn new_impl_hq(
+        window: Option<Arc<Window>>,
+        size: winit::dpi::PhysicalSize<u32>,
+        player: bool,
+        hq: Option<(u32, u32)>,
     ) -> Result<Renderer, String> {
         let instance = wgpu::Instance::default();
         let surface = match &window {
@@ -128,8 +151,11 @@ impl Renderer {
         // logique que `bloom_enabled`), et seulement si l'adaptateur supporte réellement
         // ce nombre d'échantillons pour les deux formats de la passe principale (repli
         // silencieux à 1 sinon, ex. certains backends GLES/WebGL).
-        let msaa_samples = if window.is_some() {
-            let wanted = crate::app::build_config::effective_render_quality(player).msaa_samples();
+        let msaa_samples = if window.is_some() || hq.is_some() {
+            let wanted = match hq {
+                Some((m, _)) => m.clamp(1, 8),
+                None => crate::app::build_config::effective_render_quality(player).msaa_samples(),
+            };
             let supported = wanted <= 1
                 || (adapter
                     .get_texture_format_features(HDR_FORMAT)
@@ -148,6 +174,8 @@ impl Renderer {
         // référence en headless (goldens déterministes, cf. `msaa_samples`).
         let shadow_size = if window.is_some() {
             crate::app::build_config::effective_render_quality(player).shadow_size()
+        } else if let Some((_, shadow)) = hq {
+            shadow.clamp(512, 8192)
         } else {
             SHADOW_SIZE
         };

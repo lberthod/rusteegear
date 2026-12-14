@@ -95,6 +95,13 @@ struct ShotRt {
     cam_to: Cam,
     tracks: Vec<TrackRt>,
     look_at: Vec<usize>,
+    /// AABB monde des décors fixes susceptibles de boucher la vue (anti-obstruction).
+    occluders: Vec<(Vec3, Vec3)>,
+    /// Distance caméra–cible actuellement autorisée (relâchée lentement après un obstacle,
+    /// pour que la caméra ne « claque » pas vers l'arrière dès qu'il disparaît).
+    occ_limit: std::cell::Cell<f32>,
+    /// Décalage de lacet (degrés) appliqué à la caméra pour contourner un obstacle.
+    occ_yaw: std::cell::Cell<f32>,
 }
 
 fn euler_quat(deg: [f32; 3]) -> Quat {
@@ -250,6 +257,42 @@ fn eval_track(
         }
     }
     (pos, rot, scale)
+}
+
+/// Distance (depuis `target`, vers `dir`) du premier décor qui bouche la vue, moins une
+/// marge ; `None` si la voie est libre. Test rayon / boîte alignée sur les axes (slabs).
+/// Une boîte qui contient déjà la cible est ignorée (acteur debout dans un pavillon).
+fn occlusion_limit(boxes: &[(Vec3, Vec3)], target: Vec3, dir: Vec3, max_dist: f32) -> Option<f32> {
+    let mut best: Option<f32> = None;
+    for &(mn, mx) in boxes {
+        if target.cmpge(mn).all() && target.cmple(mx).all() {
+            continue;
+        }
+        let (mut t0, mut t1) = (0.0f32, max_dist);
+        let mut hit = true;
+        for axis in 0..3 {
+            let (o, d) = (target[axis], dir[axis]);
+            if d.abs() < 1e-6 {
+                if o < mn[axis] || o > mx[axis] {
+                    hit = false;
+                    break;
+                }
+            } else {
+                let (a, b) = ((mn[axis] - o) / d, (mx[axis] - o) / d);
+                let (lo, hi) = if a < b { (a, b) } else { (b, a) };
+                t0 = t0.max(lo);
+                t1 = t1.min(hi);
+                if t0 > t1 {
+                    hit = false;
+                    break;
+                }
+            }
+        }
+        if hit {
+            best = Some(best.map_or(t0, |b: f32| b.min(t0)));
+        }
+    }
+    best.map(|d| (d - 0.35).max(0.0))
 }
 
 /// Joue un épisode : charge les décors, pose caméra et acteurs, rend chaque image.
@@ -458,19 +501,58 @@ impl Director {
             }
             None => (start, start),
         };
+        // Décors fixes qui peuvent boucher la vue : on écarte les acteurs (pistes, cible
+        // visée), les objets invisibles, le sol/terrain et tout ce qui est trop petit ou
+        // trop plat pour cacher quelqu'un.
+        let mut actors: std::collections::HashSet<usize> = look_at.iter().copied().collect();
+        for t in &tracks {
+            actors.extend(t.objs.iter().map(|o| o.0));
+        }
+        let occluders = app
+            .scene
+            .objects
+            .iter()
+            .enumerate()
+            .filter(|(i, o)| {
+                o.visible
+                    && !actors.contains(i)
+                    && !matches!(
+                        o.mesh,
+                        crate::scene::MeshKind::Terrain
+                            | crate::scene::MeshKind::Plane
+                            | crate::scene::MeshKind::Billboard
+                    )
+            })
+            .map(|(_, o)| app.scene.world_aabb(o))
+            .filter(|(mn, mx)| {
+                let d = *mx - *mn;
+                d.max_element() >= 0.8 && d.y >= 0.6 && mx.y >= 0.8 && d.is_finite()
+            })
+            .map(|(mn, mx)| (mn + Vec3::splat(0.12), mx - Vec3::splat(0.12)))
+            .collect();
         Ok(ShotRt {
             cam_from,
             cam_to,
             tracks,
             look_at,
+            occluders,
+            occ_limit: std::cell::Cell::new(f32::INFINITY),
+            occ_yaw: std::cell::Cell::new(0.0),
         })
     }
 
     /// Place caméra et acteurs à l'instant `t` du plan.
     fn pose(&self, app: &mut AppState, rt: &ShotRt, shot: &Shot, t: f32) {
+        self.pose_at(app, rt, shot, t, t);
+    }
+
+    /// Comme [`Self::pose`], mais acteurs à `t_obj` et caméra à `t_cam` : le flou de
+    /// mouvement ne doit venir que de la caméra, jamais brouiller les personnages.
+    fn pose_at(&self, app: &mut AppState, rt: &ShotRt, shot: &Shot, t_obj: f32, t_cam: f32) {
+        let t = t_cam;
         for tr in &rt.tracks {
             for &(i, bp, br, bs) in &tr.objs {
-                let (p, r, s) = eval_track(tr, (bp, br, bs), t);
+                let (p, r, s) = eval_track(tr, (bp, br, bs), t_obj);
                 let o = &mut app.scene.objects[i];
                 if let Some(p) = p {
                     o.transform.position = p;
@@ -502,6 +584,71 @@ impl Director {
             let n = |f: f32, ph: f32| (t * f + ph).sin() + 0.5 * (t * f * 2.3 + ph * 1.7).sin();
             cam.target += Vec3::new(n(47.0, 0.0), n(53.0, 1.3), n(41.0, 2.1)) * c.shake * 0.5;
         }
+        if let Some(c) = cm
+            && c.avoid
+        {
+            let pitch = cam.pitch.to_radians().clamp(-1.54, 1.54);
+            let dir_at = |yaw_deg: f32| {
+                let yaw = yaw_deg.to_radians();
+                // Même formule que `OrbitCamera::eye`.
+                Vec3::new(
+                    pitch.cos() * yaw.sin(),
+                    pitch.sin(),
+                    pitch.cos() * yaw.cos(),
+                )
+            };
+            // Espace libre (m) dans la direction du lacet `cam.yaw + off`.
+            let (base_yaw, base_target, base_dist) = (cam.yaw, cam.target, cam.distance);
+            let room = |off: f32| {
+                occlusion_limit(
+                    &rt.occluders,
+                    base_target,
+                    dir_at(base_yaw + off),
+                    base_dist,
+                )
+                .unwrap_or(f32::INFINITY)
+            };
+            let clear = |off: f32| room(off) >= base_dist;
+            // 1. On cherche d'abord à **contourner** : le plus petit décalage de lacet dont
+            //    la ligne de vue est libre (0, ±12°, ±24°… jusqu'à ±180°).
+            let desired = (0..=15)
+                .flat_map(|k| {
+                    let o = k as f32 * 12.0;
+                    [o, -o]
+                })
+                .find(|&o| clear(o));
+            let cur = rt.occ_yaw.get();
+            let new_off = match desired {
+                Some(d) => {
+                    // Si la position actuelle reste dégagée, on glisse doucement vers la
+                    // meilleure (4° par appel) ; sinon on est forcé de sauter.
+                    if clear(cur) {
+                        let stepped = cur + (d - cur).clamp(-4.0, 4.0);
+                        if clear(stepped) { stepped } else { cur }
+                    } else {
+                        d
+                    }
+                }
+                None => 0.0,
+            };
+            rt.occ_yaw.set(new_off);
+            cam.yaw += new_off;
+            // 2. Aucune direction libre : on se rapproche de la cible (sans claquer vers
+            //    l'arrière ensuite : relâchement de 3 % de la distance par appel).
+            let want = if desired.is_some() {
+                cam.distance
+            } else {
+                room(0.0).clamp(c.min_distance.min(cam.distance), cam.distance)
+            };
+            let cur = rt.occ_limit.get();
+            let new = if want < cur {
+                want
+            } else {
+                (cur + cam.distance * 0.03).min(want)
+            };
+            rt.occ_limit.set(new);
+            cam.distance = cam.distance.min(new);
+        }
         app.camera.target = cam.target;
         app.camera.yaw = cam.yaw.to_radians();
         app.camera.pitch = cam.pitch.to_radians();
@@ -510,26 +657,68 @@ impl Director {
     }
 
     /// Image finale (RGBA, `width × height`) du plan à l'instant `t` : rendu 3D ou carton,
-    /// look dessin animé, sous-titres, fondus.
+    /// look dessin animé, sous-titres, fondus. Pose la scène, rend, **et fait avancer les
+    /// animations d'une image** (1/fps) : l'appelant ne le refait pas.
+    ///
+    /// Flou de mouvement : `motion_samples` sous-images, réparties sur la fraction `shutter`
+    /// de l'intervalle d'image, sont rendues puis moyennées avant le look.
     fn compose(
         &self,
         app: &mut AppState,
         renderer: &mut Renderer,
+        rt: &ShotRt,
         shot: &Shot,
         card: Option<&[u8]>,
         t: f32,
     ) -> Vec<u8> {
         let (w, h) = (self.ep.width as usize, self.ep.height as usize);
+        let dt = 1.0 / self.ep.fps as f32;
         let mut img = match card {
             Some(c) => c.to_vec(),
             None => {
                 let ss = self.ep.supersample as usize;
-                let big = renderer.render_scene_headless(app, (w * ss) as u32, (h * ss) as u32);
+                let (bw, bh) = ((w * ss) as u32, (h * ss) as u32);
+                let n = self.ep.motion_samples.max(1) as usize;
+                let open = self.ep.shutter.clamp(0.0, 1.0) * dt;
+                let offset = |s: usize| {
+                    if n == 1 {
+                        0.0
+                    } else {
+                        open * s as f32 / (n - 1) as f32
+                    }
+                };
+                let mut acc: Vec<u32> = Vec::new();
+                let mut last = Vec::new();
+                for s in 0..n {
+                    self.pose_at(app, rt, shot, t, t + offset(s));
+                    last = renderer.render_scene_headless(app, bw, bh);
+                    if n > 1 {
+                        if acc.is_empty() {
+                            acc = vec![0; last.len()];
+                        }
+                        for (a, v) in acc.iter_mut().zip(&last) {
+                            *a += *v as u32;
+                        }
+                    }
+                }
+                // Personnages et animations restent **nets** : seul le déplacement de la
+                // caméra est brouillé, les animations avancent d'une image entière après.
+                app.film_advance_animations(dt);
+                let big = if n > 1 {
+                    acc.iter()
+                        .map(|a| ((*a + n as u32 / 2) / n as u32) as u8)
+                        .collect()
+                } else {
+                    last
+                };
                 let mut small = fx::downscale(&big, w, h, ss);
                 fx::apply_look(&mut small, w, h, &self.ep.look);
                 small
             }
         };
+        if card.is_some() {
+            app.film_advance_animations(dt);
+        }
         for c in &shot.captions {
             let end = c.end.unwrap_or(shot.duration);
             if t >= c.start && t < end {
@@ -662,12 +851,22 @@ impl Director {
         let dt = 1.0 / self.ep.fps as f32;
         for i in 0..n {
             let t = i as f32 * dt;
-            self.pose(app, &rt, shot, t);
-            let mut render = |tt: f32| self.compose(app, renderer, shot, card_img.as_deref(), tt);
-            if !on_frame(i, t, &mut render)? {
-                return Ok(());
+            let rendered = std::cell::Cell::new(false);
+            {
+                let mut render = |tt: f32| {
+                    rendered.set(true);
+                    self.compose(app, renderer, &rt, shot, card_img.as_deref(), tt)
+                };
+                if !on_frame(i, t, &mut render)? {
+                    return Ok(());
+                }
             }
-            app.film_advance_animations(dt);
+            if !rendered.get() {
+                // Image non demandée (plans de continuité rejoués) : on garde simplement
+                // la scène et les animations dans l'état qu'elles auraient eu.
+                self.pose(app, &rt, shot, t);
+                app.film_advance_animations(dt);
+            }
         }
         Ok(())
     }
@@ -818,6 +1017,25 @@ mod tests {
             gs.y < 0.7 && gs.x > 1.1,
             "écrasé et élargi au contact : {gs:?}"
         );
+    }
+
+    #[test]
+    fn occlusion_pulls_the_camera_in_front_of_the_first_obstacle() {
+        let wall = (Vec3::new(-5.0, 0.0, 3.0), Vec3::new(5.0, 4.0, 4.0));
+        // Cible à l'origine, caméra à 10 m derrière un mur situé entre 3 et 4 m.
+        let d = occlusion_limit(&[wall], Vec3::new(0.0, 1.0, 0.0), Vec3::Z, 10.0).unwrap();
+        assert!((d - (3.0 - 0.35)).abs() < 1e-4, "juste avant le mur : {d}");
+        // Voie libre dans l'autre sens.
+        assert!(occlusion_limit(&[wall], Vec3::new(0.0, 1.0, 0.0), -Vec3::Z, 10.0).is_none());
+        // Un mur plus loin que la caméra ne gêne pas.
+        assert!(occlusion_limit(&[wall], Vec3::new(0.0, 1.0, 0.0), Vec3::Z, 2.0).is_none());
+        // Le plus proche l'emporte.
+        let near = (Vec3::new(-1.0, 0.0, 1.0), Vec3::new(1.0, 3.0, 2.0));
+        let d = occlusion_limit(&[wall, near], Vec3::new(0.0, 1.0, 0.0), Vec3::Z, 10.0).unwrap();
+        assert!((d - 0.65).abs() < 1e-4);
+        // Une boîte qui contient la cible est ignorée (acteur dans un pavillon).
+        let around = (Vec3::splat(-2.0), Vec3::splat(2.0));
+        assert!(occlusion_limit(&[around], Vec3::ZERO, Vec3::X, 10.0).is_none());
     }
 
     #[test]

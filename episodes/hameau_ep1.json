@@ -41,8 +41,8 @@
       "demo": "hameau",
       "sky": {
         "horizon": [
-          0.8,
-          0.92,
+          0.42,
+          0.7,
           1.0
         ],
         "zenith": [
@@ -51,13 +51,13 @@
           0.95
         ],
         "fog_color": [
-          0.82,
-          0.92,
+          0.52,
+          0.76,
           1.0
         ],
         "fog_density": 0.0012,
         "bloom": 0.08,
-        "sun_glow": 0.5
+        "sun_glow": 0.25
       },
       "light": {
         "color": [
@@ -83,6 +83,18 @@
             0.0,
             -8.0
           ]
+        },
+        {
+          "prefix": "Rempart",
+          "color": [
+            0.88,
+            0.76,
+            0.6
+          ]
+        },
+        {
+          "obj": "Mouton Nord-Est",
+          "scale": 1.5
         }
       ],
       "camera": {
@@ -101,7 +113,8 @@
           "pitch": 22,
           "distance": 24
         },
-        "ease": "inout"
+        "ease": "inout",
+        "avoid": false
       },
       "fade_in": 0.5,
       "captions": [
@@ -153,14 +166,14 @@
       ],
       "camera": {
         "from": {
-          "yaw": 55,
-          "pitch": 14,
-          "distance": 7.5
+          "yaw": 40,
+          "pitch": 9,
+          "distance": 5.8
         },
         "to": {
-          "yaw": 30,
-          "pitch": 12,
-          "distance": 6
+          "yaw": 15,
+          "pitch": 8,
+          "distance": 4.6
         }
       },
       "captions": [
@@ -177,24 +190,14 @@
       "duration": 3.5,
       "camera": {
         "from": {
-          "target": [
-            6.0,
-            0.6,
-            -12.8
-          ],
-          "yaw": 215,
-          "pitch": 26,
-          "distance": 9
+          "yaw": -30,
+          "pitch": 14,
+          "distance": 6.5
         },
         "to": {
-          "target": [
-            2.8,
-            0.6,
-            -9.8
-          ],
-          "yaw": 235,
-          "pitch": 24,
-          "distance": 8
+          "yaw": -60,
+          "pitch": 12,
+          "distance": 5.5
         }
       },
       "tracks": [
@@ -290,6 +293,12 @@
             -14.2
           ]
         }
+      ],
+      "look_at": "Mouton Nord-Est",
+      "look_offset": [
+        0,
+        0.6,
+        0
       ]
     },
     {
@@ -297,14 +306,14 @@
       "duration": 4.5,
       "camera": {
         "from": {
-          "yaw": 50,
-          "pitch": 34,
-          "distance": 9
+          "yaw": 40,
+          "pitch": 22,
+          "distance": 7.5
         },
         "to": {
-          "yaw": -20,
-          "pitch": 36,
-          "distance": 9
+          "yaw": -30,
+          "pitch": 24,
+          "distance": 7.5
         }
       },
       "set": [
@@ -312,6 +321,22 @@
           "obj": "Joueur",
           "anim": "Walk",
           "anim_speed": 1.8
+        },
+        {
+          "prefix": "Fleur des prés sunflowers",
+          "visible": false
+        },
+        {
+          "obj": "Portail de fin",
+          "visible": false
+        },
+        {
+          "prefix": "Banc du marché",
+          "visible": false
+        },
+        {
+          "prefix": "Chaise du marché",
+          "visible": false
         }
       ],
       "tracks": [
@@ -397,7 +422,7 @@
       "look_at": "Joueur",
       "look_offset": [
         0,
-        0.8,
+        0.9,
         0
       ]
     },
@@ -413,19 +438,14 @@
       ],
       "camera": {
         "from": {
-          "target": [
-            -2.8,
-            0.9,
-            4.8
-          ],
-          "yaw": -15,
-          "pitch": 18,
-          "distance": 8
+          "yaw": -20,
+          "pitch": 10,
+          "distance": 5.8
         },
         "to": {
-          "yaw": -30,
-          "pitch": 14,
-          "distance": 5.5
+          "yaw": -40,
+          "pitch": 8,
+          "distance": 4.4
         }
       },
       "tracks": [
@@ -457,6 +477,12 @@
           "at": 1.5,
           "sfx": "win"
         }
+      ],
+      "look_at": "Joueur",
+      "look_offset": [
+        0,
+        0.8,
+        0
       ]
     },
     {

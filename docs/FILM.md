@@ -33,16 +33,29 @@ Seules les **animations squelettales** (clips `Walk`, `Idle`, `Jump`…) tournen
 {
   "title": "…",
   "width": 1280, "height": 720, "fps": 30,
-  "supersample": 2,                 // rendu 2× puis réduction = anti-crénelage (défaut 2)
+  "supersample": 2,                 // rendu 2× puis réduction (défaut 2)
+  "msaa": 4,                        // échantillons MSAA du rendu 3D (défaut 4, repli auto)
+  "shadow_size": 4096,              // résolution de chaque cascade d'ombre (défaut 4096)
+  "motion_samples": 3, "shutter": 0.3,   // flou de mouvement : sous-images moyennées (1 = off)
   "font": "/chemin/police.ttf",     // optionnel (défaut : police arrondie système)
-  "look": { "outline": 0.85, "levels": 6, "flatten": 0.55, "saturation": 1.25,
-            "vignette": 0.18, "edge_threshold": 0.16, "ink": [0.07, 0.05, 0.10] },
+  "look": { "outline": 1.0, "edge_threshold": 0.10, "ink": [0.07, 0.05, 0.10], "ink_tint": 0.25,
+            "levels": 5, "flatten": 0.7, "saturation": 1.22, "contrast": 1.14,
+            "warmth": 0.03, "sharpen": 0.35, "vignette": 0.16 },
   "shots": [ … ]
 }
 ```
 
-`look` par défaut = dessin animé (trait d'encre par détection de contours + aplats de couleur
-+ saturation). Pour un rendu brut : `"look": {"outline": 0, "levels": 0, "saturation": 1, "vignette": 0}`.
+`look` par défaut = dessin animé : netteté, étalonnage (contraste, chaleur, saturation), **cel
+shading** (la luminance est découpée en 5 paliers aux transitions douces, la teinte est
+conservée), puis trait d'encre épaissi là où le contraste local dépasse `edge_threshold`
+(teinté par la couleur de l'objet via `ink_tint`). Pour un rendu brut : `"look": {"outline": 0,
+"levels": 0, "saturation": 1, "vignette": 0, "contrast": 1, "warmth": 0, "sharpen": 0}`.
+
+**Qualité vs temps de rendu** (épisode pilote, 735 images 1280×720 sur le Mac de dev) : ~14 s en
+`msaa 1 / shadow 2048 / motion_samples 1`, ~43 s avec les défauts. Le coût est proportionnel à
+`motion_samples × supersample²`. Le flou de mouvement est physique (parallaxe comprise) : une
+caméra qui glisse près d'objets proches les brouille — baisser `shutter` pour un dessin plus net.
+La vidéo est encodée en H.264 `-crf 15 -tune animation` (22 Mo pour 24 s).
 
 ### Un plan
 
@@ -60,6 +73,17 @@ Seules les **animations squelettales** (clips `Walk`, `Idle`, `Jump`…) tournen
 | `fade_in`, `fade_out` | Fondus depuis/vers le noir (s) |
 | `sky`, `light` | Retouches du ciel (`horizon`, `zenith`, `fog_color`, `fog_density`, `bloom`, `sun_glow`) et de la lumière (`dir`, `color`, `ambient`) |
 | `requests` | Requêtes brutes du pont `pilot` (`{"cmd":"lua",…}`) exécutées au début du plan |
+
+**Anti-obstruction** (`camera.avoid`, vrai par défaut) : à chaque image, un rayon est lancé de la
+cible vers la caméra contre les boîtes englobantes des décors fixes (hors acteurs, sol, petits ou plats
+objets). S'il est bouché, la caméra **tourne autour de la cible** jusqu'au plus petit lacet dégagé
+(glissement de 4° par image, pas de saut) ; si aucune direction n'est libre, elle se rapproche
+jusqu'à `min_distance` (2,5 m). Limites : les boîtes sont grossières (un pavillon ouvert compte
+comme plein) et les objets fins (tournesols) sont ignorés — pour un plan serré, masquer le décor
+gênant avec `set` + `visible: false` (c'est de la direction artistique, pas un bug). `avoid: false`
+pour les plans larges.
+
+**Flou de mouvement** : seule la **caméra** est brouillée ; personnages et animations restent nets.
 
 **Caméra** : l'œil est à `target + distance·(cos p·sin yaw, sin p, cos p·cos yaw)` — `yaw 0` =
 la caméra est au sud (+Z) et regarde vers le nord ; `pitch` positif = vue plongeante. La
@@ -94,7 +118,7 @@ exact. Aucune musique ni voix : pour une voix off, mixer un fichier avec `ffmpeg
 
 ## Limites connues
 
-- Pas de collision caméra, pas de coupe automatique : les cadrages se règlent à la main.
+- L'anti-obstruction est approximative (boîtes englobantes) : les cadrages se règlent avec `--sheet`.
 - Le trait d'encre est un filtre d'image (pas de passe de profondeur) : il suit aussi les
   textures contrastées ; ajuster `edge_threshold` (plus haut = moins de traits).
 - Pas d'animation de bouche ni de voix : les répliques sont des sous-titres.

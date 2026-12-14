@@ -40,44 +40,119 @@ fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Look « dessin animé » : saturation, aplats de couleur, vignette, puis traits d'encre
-/// là où le contraste local dépasse `edge_threshold` (filtre de Sobel sur les trois canaux).
+/// Flou de boîte 3×3 (réplique des bords) d'un buffer RGB flottant — base du masque flou.
+fn box_blur3(src: &[f32], w: usize, h: usize) -> Vec<f32> {
+    let mut tmp = vec![0.0f32; src.len()];
+    let mut out = vec![0.0f32; src.len()];
+    for y in 0..h {
+        for x in 0..w {
+            for c in 0..3 {
+                let at = |xx: usize| src[(y * w + xx) * 3 + c];
+                let (l, r) = (x.saturating_sub(1), (x + 1).min(w - 1));
+                tmp[(y * w + x) * 3 + c] = (at(l) + at(x) + at(r)) / 3.0;
+            }
+        }
+    }
+    for y in 0..h {
+        let (u, d) = (y.saturating_sub(1), (y + 1).min(h - 1));
+        for x in 0..w {
+            for c in 0..3 {
+                out[(y * w + x) * 3 + c] = (tmp[(u * w + x) * 3 + c]
+                    + tmp[(y * w + x) * 3 + c]
+                    + tmp[(d * w + x) * 3 + c])
+                    / 3.0;
+            }
+        }
+    }
+    out
+}
+
+/// Look « dessin animé » : netteté, étalonnage (contraste, chaleur, saturation), **cel
+/// shading** (la luminance est découpée en paliers aux transitions douces, la teinte est
+/// conservée — pas de blocs de couleur), vignette, puis traits d'encre là où le contraste
+/// local dépasse `edge_threshold` (Sobel sur les trois canaux, épaisseur proportionnelle à
+/// la résolution), teintés par la couleur locale pour un trait « fait main ».
 pub fn apply_look(rgba: &mut [u8], w: usize, h: usize, look: &Look) {
-    let cartoon = look.outline > 0.0
+    let graded = (look.contrast - 1.0).abs() > 1e-3
+        || look.warmth.abs() > 1e-4
+        || (look.saturation - 1.0).abs() > 1e-3;
+    if !(look.outline > 0.0
         || look.levels > 1
-        || (look.saturation - 1.0).abs() > 1e-3
-        || look.vignette > 0.0;
-    if !cartoon {
+        || graded
+        || look.vignette > 0.0
+        || look.sharpen > 0.0)
+        || w < 3
+        || h < 3
+    {
         return;
     }
-    // Les bords se détectent sur l'image d'origine, avant les aplats : sinon la
-    // postérisation fabriquerait des faux contours dans les dégradés du ciel.
+    // Les bords se détectent sur l'image d'origine, avant netteté et aplats : sinon la
+    // postérisation fabriquerait de faux contours dans les dégradés du ciel.
+    let radius = ((h as f32 / 720.0).round() as usize).max(1);
     let edges = if look.outline > 0.0 {
-        Some(edge_strength(rgba, w, h, look.edge_threshold))
+        Some(edge_strength(rgba, w, h, look.edge_threshold, radius))
     } else {
         None
     };
+    let src: Vec<f32> = rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|p| {
+            [
+                p[0] as f32 / 255.0,
+                p[1] as f32 / 255.0,
+                p[2] as f32 / 255.0,
+            ]
+        })
+        .collect();
+    let blur = if look.sharpen > 0.0 {
+        Some(box_blur3(&src, w, h))
+    } else {
+        None
+    };
+
     let levels = look.levels.max(1) as f32;
     let (cx, cy) = (w as f32 * 0.5, h as f32 * 0.5);
     let max_d2 = cx * cx + cy * cy;
+    let luma = |c: [f32; 3]| c[0] * 0.299 + c[1] * 0.587 + c[2] * 0.114;
     for y in 0..h {
         for x in 0..w {
-            let i = (y * w + x) * 4;
-            let mut c = [
-                rgba[i] as f32 / 255.0,
-                rgba[i + 1] as f32 / 255.0,
-                rgba[i + 2] as f32 / 255.0,
-            ];
+            let p = y * w + x;
+            let mut c = [src[p * 3], src[p * 3 + 1], src[p * 3 + 2]];
+            if let Some(b) = &blur {
+                for (k, v) in c.iter_mut().enumerate() {
+                    *v += look.sharpen * (*v - b[p * 3 + k]);
+                }
+            }
+            // Étalonnage : contraste autour du gris moyen, chaleur, saturation.
+            if (look.contrast - 1.0).abs() > 1e-3 {
+                for v in c.iter_mut() {
+                    *v = (*v - 0.5) * look.contrast + 0.5;
+                }
+            }
+            if look.warmth.abs() > 1e-4 {
+                c[0] += look.warmth;
+                c[1] += look.warmth * 0.35;
+                c[2] -= look.warmth;
+            }
+            let mut c = c.map(|v| v.clamp(0.0, 1.0));
             if (look.saturation - 1.0).abs() > 1e-3 {
-                let l = c[0] * 0.299 + c[1] * 0.587 + c[2] * 0.114;
+                let l = luma(c);
                 for v in c.iter_mut() {
                     *v = (l + (*v - l) * look.saturation).clamp(0.0, 1.0);
                 }
             }
+            // Cel shading : on quantifie la luminance (transitions adoucies), on remet la teinte.
             if look.levels > 1 && look.flatten > 0.0 {
+                let l = luma(c).max(1e-3);
+                let x = l * levels;
+                let step = smoothstep(0.30, 0.70, x.fract());
+                let lq = ((x.floor() + step) / levels).clamp(0.0, 1.0);
+                let target = l + (lq - l) * look.flatten;
+                let k = (target / l).clamp(0.55, 1.7);
                 for v in c.iter_mut() {
-                    let q = (*v * (levels - 1.0)).round() / (levels - 1.0);
-                    *v += (q - *v) * look.flatten;
+                    *v = (*v * k).clamp(0.0, 1.0);
                 }
             }
             if look.vignette > 0.0 {
@@ -88,11 +163,15 @@ pub fn apply_look(rgba: &mut [u8], w: usize, h: usize, look: &Look) {
                 }
             }
             if let Some(e) = &edges {
-                let a = e[y * w + x] * look.outline;
-                for (v, ink) in c.iter_mut().zip(look.ink) {
-                    *v += (ink - *v) * a;
+                let a = (e[p] * look.outline).clamp(0.0, 1.0);
+                if a > 0.0 {
+                    for (v, base_ink) in c.iter_mut().zip(look.ink) {
+                        let ink = base_ink * (1.0 - look.ink_tint) + *v * 0.28 * look.ink_tint;
+                        *v += (ink - *v) * a;
+                    }
                 }
             }
+            let i = p * 4;
             for k in 0..3 {
                 rgba[i + k] = (c[k].clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
             }
@@ -100,25 +179,36 @@ pub fn apply_look(rgba: &mut [u8], w: usize, h: usize, look: &Look) {
     }
 }
 
-/// Force du trait d'encre (0..1) par pixel.
-fn edge_strength(rgba: &[u8], w: usize, h: usize, threshold: f32) -> Vec<f32> {
+/// Force du trait d'encre (0..1) par pixel ; `radius` écarte les échantillons du filtre de
+/// Sobel (traits plus épais en haute résolution).
+fn edge_strength(rgba: &[u8], w: usize, h: usize, threshold: f32, radius: usize) -> Vec<f32> {
     let at = |x: usize, y: usize, c: usize| rgba[(y * w + x) * 4 + c] as f32 / 255.0;
     let mut out = vec![0.0f32; w * h];
-    if w < 3 || h < 3 {
-        return out;
-    }
+    let r = radius.min((w.min(h) - 1) / 2).max(1);
     let t = threshold.max(0.01);
-    for y in 1..h - 1 {
-        for x in 1..w - 1 {
+    for y in r..h - r {
+        for x in r..w - r {
             let mut best = 0.0f32;
             for c in 0..3 {
-                let gx = (at(x + 1, y - 1, c) + 2.0 * at(x + 1, y, c) + at(x + 1, y + 1, c))
-                    - (at(x - 1, y - 1, c) + 2.0 * at(x - 1, y, c) + at(x - 1, y + 1, c));
-                let gy = (at(x - 1, y + 1, c) + 2.0 * at(x, y + 1, c) + at(x + 1, y + 1, c))
-                    - (at(x - 1, y - 1, c) + 2.0 * at(x, y - 1, c) + at(x + 1, y - 1, c));
+                let gx = (at(x + r, y - r, c) + 2.0 * at(x + r, y, c) + at(x + r, y + r, c))
+                    - (at(x - r, y - r, c) + 2.0 * at(x - r, y, c) + at(x - r, y + r, c));
+                let gy = (at(x - r, y + r, c) + 2.0 * at(x, y + r, c) + at(x + r, y + r, c))
+                    - (at(x - r, y - r, c) + 2.0 * at(x, y - r, c) + at(x + r, y - r, c));
                 best = best.max((gx * gx + gy * gy).sqrt() * 0.25);
             }
             out[y * w + x] = smoothstep(t, t * 2.2, best);
+        }
+    }
+    // Épaissit le trait d'un demi-pixel de chaque côté (max sur les 4 voisins, atténué) :
+    // un contour de 1 px disparaît à l'œil dès que la vidéo est compressée ou réduite.
+    let thin = out.clone();
+    for y in 1..h - 1 {
+        for x in 1..w - 1 {
+            let n = thin[(y - 1) * w + x]
+                .max(thin[(y + 1) * w + x])
+                .max(thin[y * w + x - 1])
+                .max(thin[y * w + x + 1]);
+            out[y * w + x] = thin[y * w + x].max(n * 0.7);
         }
     }
     out

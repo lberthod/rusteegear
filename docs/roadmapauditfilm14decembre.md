@@ -1,0 +1,93 @@
+# Audit du mode film — 14 décembre 2026
+
+Périmètre : `src/film/*`, `src/bin/film.rs`, `Renderer::new_headless_hq`, `episodes/hameau_ep1.json`,
+`docs/FILM.md` (état non commité, au-dessus de `97a7522`).
+
+Méthode : chaque point ci-dessous a été **vérifié par l'expérience** (commande + résultat), pas seulement lu.
+
+## Ce qui est sain (vérifié)
+
+| Contrôle | Résultat |
+|---|---|
+| `cargo test --all-targets` | 1123 tests lib + suites d'intégration : 0 échec |
+| `cargo clippy --all-targets -- -D warnings` | 0 avertissement |
+| Goldens éditeur (`new_headless` inchangé) | 9/9 |
+| `--still N@t` vs image du rendu complet | **identique au pixel** (4 plans testés, diff 0,0) |
+| Déterminisme (shutter 0, msaa) | identique d'un rendu à l'autre |
+| Coût de l'anti-obstruction | nul (46 s avec, 46 s sans, 735 images) |
+| Lua dans `requests` | **sandboxé** : `os.execute`/`io.open` indisponibles (réseau/commandes impossibles) |
+| Validation `fps`, `duration`, son inconnu | messages clairs |
+
+## Constats
+
+### M1 — Un épisode n'est pas inerte : `requests` peut écrire des fichiers (moyen)
+`requests` relaie des commandes brutes du pont `pilot`. Le Lua est sandboxé, mais `scene_cmd`
+`op: save` **écrit un fichier à un chemin choisi par l'épisode** (testé : 4962 octets écrits hors du
+dossier du projet). Même famille : chargement de scène arbitraire. Un épisode JSON téléchargé /
+partagé se comporte donc comme un script, pas comme des données.
+*Correction* : liste blanche de commandes dans `film` (lua, set, anim…), refus de `save`/`open`/chemins ;
+sinon, au minimum, un avertissement dans `FILM.md` et sur stderr quand `requests` est présent.
+
+### M2 — Dimensions : une configuration « valide » plante ou échoue obscurément (moyen) — ✅ corrigé le 14/12
+- `width 7680 × height 4320 × supersample 4` passe `validate()` puis **panique** dans wgpu
+  (`Dimension X value 30720 exceeds the limit of 16384`).
+- Largeur impaire (641×361) : ffmpeg refuse (yuv420p) et le seul message est
+  `ffmpeg a fermé son entrée : Broken pipe`.
+*Correction* : valider `width*supersample ≤ 16384` (ou la limite réelle du device), imposer des
+dimensions paires, et remonter la vraie erreur de ffmpeg (stderr capturé).
+
+### M3 — Fautes de frappe silencieuses dans le JSON (moyen, piège d'auteur) — ✅ corrigé le 14/12
+`"form"` au lieu de `"from"` et `"captons"` au lieu de `"captions"` sont acceptés sans rien dire :
+le plan se rend sans la caméra / sans les sous-titres, et l'auteur cherche pendant longtemps.
+*Correction* : `#[serde(deny_unknown_fields)]` sur les structures de `model.rs` (vérifier l'effet
+sur les champs `flatten`/défauts), ou à défaut un avertissement listant les clés inconnues.
+
+### L1 — Anti-obstruction : limites connues, partiellement non testées (faible)
+- Un seul rayon (axe optique) contre des boîtes englobantes : un pavillon ouvert compte comme plein,
+  un obstacle qui n'entre dans le champ que sur le côté n'est pas vu, les objets fins sont ignorés
+  (d'où le masquage manuel des tournesols/arche dans le JSON).
+- La recherche de lacet va jusqu'à ±180° par pas de 12° : dans un décor très encombré, la caméra peut
+  **tourner autour de la cible à 4°/image (≈120°/s)** et changer de côté en cours de plan. Non
+  observé sur le pilote, mais pas de garde-fou.
+- Seule `occlusion_limit` a un test unitaire ; la logique de contournement (lacet, glissement,
+  relâchement) n'en a pas.
+*Correction* : test unitaire du contournement (boîte devant la caméra → lacet ≠ 0, continuité entre
+deux appels), option `max_orbit` (degrés) pour borner le contournement.
+
+### L2 — Aucune garde de non-régression sur le rendu du film (faible)
+Les goldens ne couvrent que l'éditeur ; `fx::apply_look` a des tests unitaires, mais un changement
+du renderer HQ ou du look peut dégrader tous les épisodes sans alerte.
+*Correction* : un golden du plan « Rattrapé » à 320×180, msaa 1, shutter 0 (tolérance faible).
+
+### L3 — Hygiène (corrigé pendant l'audit)
+`cargo fmt --all --check` échouait sur 6 blocs (`bin/film.rs`, `fx.rs`, `mod.rs`) → **le job CI
+`cargo fmt --all --check` aurait été rouge**. Corrigé (`cargo fmt --all`, seuls les fichiers film
+touchés, tests toujours verts).
+
+### Écart découvert pendant la correction — ✅ corrigé
+`docs/FILM.md` annonçait `-crf 15 -tune animation` alors que le code encodait en `-crf 17 -preset medium`
+(l'édition n'avait jamais été appliquée). Code aligné sur la doc (`-crf 15 -preset slow -tune animation`,
+22 Mo pour le pilote).
+
+### Correctifs M2/M3 (détail)
+- `validate()` : `width`/`height` pairs, `width×supersample` et `height×supersample` ≤ 16384 (`MAX_RENDER_DIM`).
+- `film` : stderr de ffmpeg écrit dans un fichier journal ; en cas d'échec les 6 dernières lignes sont citées
+  (« Unable to choose an output format… » au lieu de « Broken pipe »), journal supprimé ensuite.
+- `deny_unknown_fields` sur les 13 structures de `model.rs` : « unknown field `form`, expected one of `from`, `to`… ».
+- 3 tests ajoutés (clés inconnues, dimensions, épisode pilote toujours valide) : 24 tests film.
+
+### I1 — Non vérifié (hors portée de cet audit)
+- Windows / Linux : police système (repli sur celle d'egui), chemin de `ffmpeg`, `.frames` sur
+  systèmes de fichiers sensibles à la casse. Seul macOS testé.
+- `cargo audit` sur la nouvelle dépendance `ab_glyph` : non lancé.
+- Le job CI qui compile la cible mobile avec `cfg` desktop pour `film` : non exécuté localement.
+
+## État du dépôt
+7 fichiers modifiés, **non commités** (qualité + caméra + épisode + doc). Rien n'est poussé.
+
+## Plan proposé (par ordre)
+1. Commiter l'état actuel (déjà vert : fmt, clippy, tests).
+2. M2 (dimensions + erreur ffmpeg lisible) — 1 h.
+3. M3 (`deny_unknown_fields`) — 1 h, avec test sur l'épisode pilote.
+4. M1 (liste blanche `requests`) — 1–2 h.
+5. L1 (tests + `max_orbit`) puis L2 (golden film).
